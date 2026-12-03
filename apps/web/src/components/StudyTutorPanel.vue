@@ -10,10 +10,17 @@ import {
   Send,
   Sparkles,
 } from 'lucide-vue-next';
+import MermaidDiagram from '@/components/MermaidDiagram.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiClientError } from '@/services/api-client';
 import { requestStudyTutor } from '@/services/learning.service';
 import { useSystemStore } from '@/stores/system';
+
+interface TutorComparisonTable {
+  title: string;
+  headers: string[];
+  rows: string[][];
+}
 
 interface TutorTurnMessage {
   id: string;
@@ -21,6 +28,8 @@ interface TutorTurnMessage {
   text: string;
   memoryHook?: string;
   practiceQuestion?: string;
+  comparisonTable?: TutorComparisonTable | null;
+  mermaidCode?: string;
 }
 
 interface TopicTutorSession {
@@ -58,17 +67,19 @@ function ensureSession(guideId: string): TopicTutorSession {
 
 const quickPrompts = [
   {
-    label: '用白話解釋給我聽',
-    prompt: '請用最白話、好懂的邏輯與生活比喻，幫我整理這份教材一定要記住的核心觀念。',
+    label: '畫流程圖／判定樹理解',
+    prompt:
+      '請把這份教材中最重要的判斷條件或操作順序畫成一張 Mermaid 流程圖（flowchart TD），並用白話帶我看懂圖上的每個分支。',
+  },
+  {
+    label: '整理易混淆比較對照表',
+    prompt:
+      '請不要只列單條條文，直接幫我整理成一張比較對照表（區分不同條件、門檻與處置差異），讓我對照起來就能理解記憶。',
   },
   {
     label: '出題考考我（先別給答案）',
     prompt:
-      '請根據這份教材出 1 題乙級職業安全衛生管理員常見考題（選擇、填空或簡答皆可），先不要公布答案，等我回答後再幫我批改。',
-  },
-  {
-    label: '易混淆數字與條文比較',
-    prompt: '請幫我把這份教材中最容易背混的數字門檻、規定條件或相似概念列成對照與速記口訣。',
+      '請根據這份教材出 1 題乙級職業安全衛生管理員常見情境或條件判斷考題，先不要公布答案，等我回答後再幫我批改。',
   },
 ];
 
@@ -108,6 +119,9 @@ async function sendMessage(overrideText?: string): Promise<void> {
         category: targetGuide.category,
         overview: targetGuide.overview,
         mnemonics: targetGuide.mnemonics,
+        ...(targetGuide.comparisonTables
+          ? { comparisonTables: targetGuide.comparisonTables.slice(0, 3) }
+          : {}),
         sections: targetGuide.sections.map((sec) => ({
           title: sec.title,
           summary: sec.summary,
@@ -124,6 +138,8 @@ async function sendMessage(overrideText?: string): Promise<void> {
       text: res.reply,
       ...(res.memoryHook ? { memoryHook: res.memoryHook } : {}),
       ...(res.practiceQuestion ? { practiceQuestion: res.practiceQuestion } : {}),
+      ...(res.comparisonTable ? { comparisonTable: res.comparisonTable } : {}),
+      ...(res.mermaidCode ? { mermaidCode: res.mermaidCode } : {}),
     });
   } catch (err) {
     errorMessage.value =
@@ -145,7 +161,7 @@ async function sendMessage(overrideText?: string): Promise<void> {
         <div class="flex items-center gap-2">
           <Bot class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
           <h5 class="text-sm font-semibold text-[#1E293B]">
-            職安陪讀記憶助教 Agent（針對「{{ guide.title }}」一對一複習）
+            職安陪讀圖表記憶助教 Agent（針對「{{ guide.title }}」一對一複習）
           </h5>
           <StatusBadge
             :label="isAgentEnabled ? '助教 Agent 在線' : '助教 Agent 未連線'"
@@ -154,7 +170,7 @@ async function sendMessage(overrideText?: string): Promise<void> {
           />
         </div>
         <p class="text-[11px] text-[#64748B]">
-          共用同一組後端 OpenAI 金鑰，僅於發問時呼叫；僅依據目前打開的教材原文進行白話講解、口訣輔助、出題抽考與批改回答。
+          共用同一組後端 OpenAI 金鑰，僅於發問時呼叫；支援直接在對話中繪製 Mermaid 流程圖、產出比較對照表、白話講解與一對一出題批改。
         </p>
       </div>
 
@@ -191,16 +207,16 @@ async function sendMessage(overrideText?: string): Promise<void> {
     <div
       v-if="currentSession.messages.length > 0"
       data-testid="study-tutor-messages"
-      class="space-y-3 max-h-[420px] overflow-y-auto rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+      class="space-y-3 max-h-[520px] overflow-y-auto rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4"
     >
       <div
         v-for="msg in currentSession.messages"
         :key="msg.id"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
         :class="msg.role === 'user' ? 'items-end' : 'items-start'"
       >
         <div
-          class="max-w-[85%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap"
+          class="max-w-[88%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap"
           :class="
             msg.role === 'user'
               ? 'bg-[#0F766E] text-white'
@@ -210,9 +226,49 @@ async function sendMessage(overrideText?: string): Promise<void> {
           {{ msg.text }}
         </div>
 
+        <!-- Inline Diagram from Tutor -->
+        <div v-if="msg.mermaidCode" class="w-full max-w-[92%]">
+          <MermaidDiagram :code="msg.mermaidCode" title="助教繪製視覺記憶圖" />
+        </div>
+
+        <!-- Inline Comparison Table from Tutor -->
+        <div
+          v-if="msg.comparisonTable && msg.comparisonTable.headers.length > 0"
+          data-testid="tutor-comparison-table"
+          class="w-full max-w-[92%] rounded-md border border-[#E2E8F0] bg-white p-3 space-y-2"
+        >
+          <div class="text-xs font-semibold text-[#0F766E]">{{ msg.comparisonTable.title }}</div>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-[11px]">
+              <thead>
+                <tr class="bg-teal-50 text-[#0F766E] text-left">
+                  <th
+                    v-for="header in msg.comparisonTable.headers"
+                    :key="header"
+                    class="border border-[#E2E8F0] px-2.5 py-1.5 font-semibold"
+                  >
+                    {{ header }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rIdx) in msg.comparisonTable.rows" :key="rIdx" class="even:bg-[#F8FAFC]">
+                  <td
+                    v-for="(cell, cIdx) in row"
+                    :key="cIdx"
+                    class="border border-[#E2E8F0] px-2.5 py-1.5 text-[#334155]"
+                  >
+                    {{ cell }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div
           v-if="msg.memoryHook"
-          class="max-w-[85%] rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 flex items-start gap-1.5"
+          class="max-w-[88%] rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 flex items-start gap-1.5"
         >
           <Lightbulb class="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span><strong>速記口訣：</strong>{{ msg.memoryHook }}</span>
@@ -220,7 +276,7 @@ async function sendMessage(overrideText?: string): Promise<void> {
 
         <div
           v-if="msg.practiceQuestion"
-          class="max-w-[85%] rounded-md border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-[11px] text-[#115E59] flex items-start gap-1.5"
+          class="max-w-[88%] rounded-md border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-[11px] text-[#115E59] flex items-start gap-1.5"
         >
           <HelpCircle class="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" aria-hidden="true" />
           <span><strong>延伸練習：</strong>{{ msg.practiceQuestion }}</span>
@@ -229,7 +285,7 @@ async function sendMessage(overrideText?: string): Promise<void> {
 
       <div v-if="isSending" class="flex items-center gap-2 text-xs text-[#0F766E]">
         <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        <span>助教 Agent 正在閱讀本單元並整理回覆中...</span>
+        <span>助教 Agent 正在整理圖表與回覆中...</span>
       </div>
     </div>
 
@@ -246,7 +302,7 @@ async function sendMessage(overrideText?: string): Promise<void> {
         :disabled="!isAgentEnabled || isSending"
         :placeholder="
           isAgentEnabled
-            ? '例如：把第281條翻成白話 / 我的答案是高度2公尺以上應配戴安全帶，請幫我批改...'
+            ? '例如：畫一張判斷高處防護的流程圖 / 做一張2m與5m的比較表 / 我的答案是...'
             : 'Live Agent 目前未連線，無法傳送陪讀對話'
         "
         class="flex-1 rounded-md border border-[#CBD5E1] px-3 py-2 text-xs text-[#1E293B] focus:border-[#0F766E] focus:outline-none disabled:bg-slate-100"

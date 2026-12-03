@@ -1,10 +1,12 @@
 import type {
   KnowledgeCategory,
+  StudyComparisonTable,
   StudyFlashcard,
   StudyGuideDocument,
   StudyGuideSection,
   StudyGuideStructurePayload,
   StudyMaterialSourceType,
+  StudyVisualDiagram,
 } from '@safeagent/shared';
 import { detectSuggestedCategory } from './document-parser';
 
@@ -50,6 +52,79 @@ function splitParagraphSentences(rawBlock: string): string[] {
     .filter((line) => line.length >= 6);
 }
 
+function sanitizeMermaidLabel(text: string): string {
+  return text.replace(/"/g, '＂').replace(/\n/g, ' ').trim().slice(0, 36);
+}
+
+function buildLocalComparisonTables(sections: StudyGuideSection[]): StudyComparisonTable[] {
+  const rows: string[][] = [];
+
+  for (const sec of sections) {
+    for (const pt of sec.bulletPoints) {
+      const ruleMatch = pt.match(/^(.{3,28}?)(應|不得|須|規定|為)(.{6,})$/);
+      if (ruleMatch && rows.length < 6) {
+        const subject = ruleMatch[1].trim();
+        const duty = `${ruleMatch[2]}${ruleMatch[3].trim()}`;
+        const terms = sec.keyTerms.slice(0, 3).join('、') || '核心規範';
+        rows.push([sec.title, subject, terms, duty]);
+      }
+      if (rows.length >= 6) break;
+    }
+    if (rows.length >= 6) break;
+  }
+
+  if (rows.length === 0 && sections.length > 0) {
+    sections.slice(0, 5).forEach((sec) => {
+      rows.push([
+        sec.title,
+        sec.keyTerms[0] || '重點概念',
+        sec.keyTerms.slice(1, 3).join('、') || '—',
+        sec.summary,
+      ]);
+    });
+  }
+
+  if (rows.length === 0) return [];
+
+  return [
+    {
+      id: 'local-tbl-1',
+      title: '法規要件與重點對照整理表',
+      headers: ['學習單元', '適用對象／條件', '關鍵門檻', '應採取或注意規範'],
+      rows,
+      takeaway: '建議對照各列條件與「應／不得」關鍵義務，取代逐字硬背條文。',
+    },
+  ];
+}
+
+function buildLocalDiagrams(title: string, sections: StudyGuideSection[]): StudyVisualDiagram[] {
+  if (sections.length === 0) return [];
+
+  const rootLabel = sanitizeMermaidLabel(title);
+  const lines: string[] = ['flowchart TD', `  ROOT["${rootLabel}"]`];
+
+  sections.slice(0, 6).forEach((sec, idx) => {
+    const secId = `S${idx + 1}`;
+    const secLabel = sanitizeMermaidLabel(sec.title);
+    lines.push(`  ROOT --> ${secId}["${secLabel}"]`);
+    if (sec.keyTerms.length > 0) {
+      const termId = `K${idx + 1}`;
+      const termLabel = sanitizeMermaidLabel(sec.keyTerms.slice(0, 3).join(' / '));
+      lines.push(`  ${secId} --> ${termId}["關鍵點: ${termLabel}"]`);
+    }
+  });
+
+  return [
+    {
+      id: 'local-diag-1',
+      title: '教材概念架構關聯圖',
+      diagramType: 'flowchart',
+      caption: '將各單元與對應核心條件連結成架構圖（使用 AI 模式可自動產出判定流程圖）。',
+      mermaidCode: lines.join('\n'),
+    },
+  ];
+}
+
 function buildFlashcardsFromSections(sections: StudyGuideSection[], title: string): StudyFlashcard[] {
   const cards: StudyFlashcard[] = [];
 
@@ -82,18 +157,62 @@ function buildFlashcardsFromSections(sections: StudyGuideSection[], title: strin
   return cards;
 }
 
-export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
-  sourceFileName: string;
-  sourceType: StudyMaterialSourceType;
-  generatedBy: 'local_parser' | 'ai_enhanced';
-  createdAt: string;
-}): string {
+export function renderStudyGuideHtml(
+  doc: StudyGuideStructurePayload & {
+    sourceFileName: string;
+    sourceType: StudyMaterialSourceType;
+    generatedBy: 'local_parser' | 'ai_enhanced';
+    createdAt: string;
+  },
+): string {
   const tocLinks = doc.sections
     .map(
       (sec, idx) =>
         `<a class="toc-pill" href="#sec-${escapeHtml(sec.id)}">${idx + 1}. ${escapeHtml(sec.title)}</a>`,
     )
     .join('');
+
+  const diagramsHtml =
+    doc.diagrams && doc.diagrams.length > 0
+      ? doc.diagrams
+          .map(
+            (diag) => `
+          <section class="card diagram-card">
+            <h2>圖示記憶：${escapeHtml(diag.title)}</h2>
+            ${diag.caption ? `<p class="muted">${escapeHtml(diag.caption)}</p>` : ''}
+            <pre class="mermaid">${escapeHtml(diag.mermaidCode)}</pre>
+          </section>`,
+          )
+          .join('\n')
+      : '';
+
+  const tablesHtml =
+    doc.comparisonTables && doc.comparisonTables.length > 0
+      ? doc.comparisonTables
+          .map(
+            (tbl) => `
+          <section class="card table-card">
+            <h2>表格分析：${escapeHtml(tbl.title)}</h2>
+            <div class="table-wrap">
+              <table class="cmp-table">
+                <thead>
+                  <tr>${tbl.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+                </thead>
+                <tbody>
+                  ${tbl.rows
+                    .map(
+                      (row) =>
+                        `<tr>${row.map((cell) => `<td>${highlightRecallTokensHtml(cell)}</td>`).join('')}</tr>`,
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+            ${tbl.takeaway ? `<div class="memory-tip"><strong>比較重點：</strong>${highlightRecallTokensHtml(tbl.takeaway)}</div>` : ''}
+          </section>`,
+          )
+          .join('\n')
+      : '';
 
   const mnemonicsHtml =
     doc.mnemonics.length > 0
@@ -157,12 +276,12 @@ export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(doc.title)}｜SafeAgent 好讀記憶 HTML 教材</title>
+  <title>${escapeHtml(doc.title)}｜SafeAgent 圖表與表格記憶 HTML 教材</title>
   <style>
     :root { --bg: #f6faf9; --card: #ffffff; --ink: #1e293b; --muted: #475569; --accent: #0f766e; --border: #dbe4e2; --mark: #fef08a; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.85; padding: 28px 18px 60px; }
-    .container { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .container { max-width: 940px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
     .hero { background: var(--card); border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 12px; padding: 22px 24px; }
     .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 12px; }
     .badge { background: #e6f4f1; color: var(--accent); padding: 2px 10px; border-radius: 999px; font-weight: 600; }
@@ -175,6 +294,12 @@ export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
     .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .toc-pill { font-size: 12px; text-decoration: none; color: var(--accent); background: #f0fdfa; border: 1px solid #ccebe6; padding: 4px 10px; border-radius: 999px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; }
+    .table-wrap { overflow-x: auto; }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .cmp-table th { background: #f0fdfa; color: #0f766e; text-align: left; padding: 10px 12px; border: 1px solid var(--border); font-weight: 700; }
+    .cmp-table td { padding: 10px 12px; border: 1px solid var(--border); vertical-align: top; }
+    .cmp-table tbody tr:nth-child(even) { background: #f8fafc; }
+    pre.mermaid { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 14px; overflow-x: auto; text-align: center; }
     .mnemonic-card { background: #fffbeb; border-color: #fde68a; }
     .mnemonic-card h2 { color: #92400e; }
     details.section-card summary { cursor: pointer; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; list-style: none; }
@@ -204,7 +329,7 @@ export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
       <div class="badges">
         <span class="badge">${escapeHtml(doc.category)}</span>
         <span class="badge">來源：${escapeHtml(doc.sourceFileName)}（${escapeHtml(doc.sourceType.toUpperCase())}）</span>
-        <span class="badge">${doc.generatedBy === 'ai_enhanced' ? 'AI 結構化記憶重整' : '本地智慧拆章轉檔'}</span>
+        <span class="badge">${doc.generatedBy === 'ai_enhanced' ? 'AI 圖示與表格記憶重整' : '本機圖表解析'}</span>
       </div>
       <h1>${escapeHtml(doc.title)}</h1>
       <p class="overview">${highlightRecallTokensHtml(doc.overview)}</p>
@@ -215,6 +340,8 @@ export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
       </div>
       <nav class="toc">${tocLinks}</nav>
     </header>
+    ${diagramsHtml}
+    ${tablesHtml}
     ${mnemonicsHtml}
     ${sectionsHtml}
     ${flashcardsHtml}
@@ -226,6 +353,10 @@ export function renderStudyGuideHtml(doc: StudyGuideStructurePayload & {
         e.target.classList.toggle('revealed');
       }
     });
+  </script>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
   </script>
 </body>
 </html>`;
@@ -266,7 +397,6 @@ export function buildLocalStudyGuide(params: {
     grouped.push(currentGroup);
   }
 
-  // Fallback chunking if document had no clear heading structure and lines > 8
   const finalGroups: Array<{ title: string; lines: string[] }> = [];
   if (grouped.length <= 1) {
     const allLines = (grouped[0]?.lines ?? splitParagraphSentences(normalized)).slice(0, 40);
@@ -275,7 +405,7 @@ export function buildLocalStudyGuide(params: {
       const slice = allLines.slice(i, i + chunkSize);
       if (slice.length > 0) {
         finalGroups.push({
-          title: `學習單元 ${Math.floor(i / chunkSize) + 1}`,
+          title: `概念單元 ${Math.floor(i / chunkSize) + 1}`,
           lines: slice,
         });
       }
@@ -295,28 +425,32 @@ export function buildLocalStudyGuide(params: {
       bulletPoints,
       keyTerms,
       ...(keyTerms.length > 0
-        ? { memoryTip: `優先背誦關鍵數字／詞彙：${keyTerms.slice(0, 4).join('、')}` }
+        ? { memoryTip: `先記概念與因果，再對應關鍵門檻：${keyTerms.slice(0, 4).join('、')}` }
         : {}),
     };
   });
 
+  const comparisonTables = buildLocalComparisonTables(sections);
+  const diagrams = buildLocalDiagrams(params.title.trim() || params.sourceFileName, sections);
   const allKeyTerms = Array.from(new Set(sections.flatMap((s) => s.keyTerms))).slice(0, 6);
   const mnemonics: string[] = [
     allKeyTerms.length > 0
-      ? `法條與數字考點快篩：重點記住「${allKeyTerms.join('、')}」，建議開啟遮罩模式反覆抽背。`
-      : '先讀各單元第一句摘要建立架構，再展開條列細節並搭配下方閃卡複習。',
+      ? `建議先看上方「架構圖」與「比較對照表」建立整體脈絡，再搭配關鍵字「${allKeyTerms.join('、')}」複習。`
+      : '先瀏覽架構圖與比較對照表理解適用條件，再展開各單元與下方閃卡主動回憶。',
   ];
 
   const flashcards = buildFlashcardsFromSections(sections, params.title);
   const overview =
     sections[0]?.summary ||
-    `自 ${params.sourceFileName} 轉換之好讀記憶 HTML 教材，已拆分為 ${sections.length} 個學習單元與 ${flashcards.length} 題記憶閃卡。`;
+    `自 ${params.sourceFileName} 轉換之圖表與表格記憶教材，包含 ${diagrams.length} 張架構圖、${comparisonTables.length} 份對照表與 ${flashcards.length} 題閃卡。`;
 
   const createdAt = new Date().toISOString();
   const structure: StudyGuideStructurePayload = {
     title: params.title.trim() || params.sourceFileName,
     category: detectedCategory,
     overview,
+    comparisonTables,
+    diagrams,
     sections,
     flashcards,
     mnemonics,

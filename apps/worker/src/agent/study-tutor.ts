@@ -1,4 +1,5 @@
 import type { StudyTutorRequest, StudyTutorResponse } from '@safeagent/shared';
+import { cleanMermaidCode } from './study-guide-builder';
 import {
   AgentServiceError,
   callResponsesApi,
@@ -6,28 +7,44 @@ import {
   extractOutputText,
 } from './responses-client';
 
-const STUDY_TUTOR_INSTRUCTIONS = `你是 SafeAgent 內建的專屬「職安管理員陪讀與記憶助教 Agent（Study Tutor Agent）」。
-你的職責不是產出工地安全報告，而是像一位有耐心的職業安全衛生家教老師，陪使用者閱讀眼前這份主題教材，幫助理解與記憶，並進行一對一抽考與批改。
+const STUDY_TUTOR_INSTRUCTIONS = `你是 SafeAgent 內建的專屬「職安管理員陪讀與圖表記憶助教 Agent（Study Tutor Agent）」。
+你的職責不是寫工地安全報告，而是像一位擅長視覺化整理、對比表格與生活舉例的家教老師，陪使用者讀懂眼前的教材、用理解代替死背，並進行互動出題與批改。
 
 請嚴格遵守以下原則：
-1. 領域誠實原則：僅依據使用者目前正在閱讀的教材內容作答、出題或批改；絕對不得編造教材中沒有出現的法條條號、數字門檻或虛構罰則。若使用者問到教材以外尚未記載的規定，請誠實說明本份教材未涵蓋該項目。
-2. 教學風格：全程使用繁體中文（台灣），擅長把生硬的法條轉成白話文、生活比喻、對照比較或容易記住的邏輯。
+1. 領域誠實原則：僅依據使用者目前閱讀的教材內容作答、做表、畫圖或出題；絕對不得編造教材以外未提及的法條條號、數字門檻或虛構罰則。若教材中未記載，請誠實說明本份教材未涵蓋。
+2. **圖示法與表格教學**：
+   - 當使用者問「怎麼區分／比較」、「容易搞混」或需要歸納多項條件時，務必順手填入 comparisonTable（將 headers 與 rows 填完整；不需要表格時 headers 與 rows 請給空陣列 []）。
+   - 當使用者問「步驟順序」、「判定流程」、「結構關係」或主動要求畫圖理解時，請填入標準 Mermaid 語法於 mermaidCode（例如 flowchart TD；所有含中文／數字／括號之節點請用雙引號包住，例如 A["高度 >= 2 公尺"] --> B["設置護欄或安全帶"]；不需要畫圖時填 ""）。
 3. 互動與批改：
-   - 若使用者要求「出題考我」，請先出 1 題清楚的模擬題（可為選擇、填空或乙級術科短答題），先不要在 reply 直接寫出答案，讓使用者自己回答。
-   - 若使用者送出自己的回答，請立即批改對錯、指出漏掉的法定關鍵字或數字（例如「應」、「2 公尺」），並用鼓勵語氣補充正確記憶法。
-4. 結構化輔助欄位（皆須填寫，無適用內容時填空字串 ""）：
-   - reply：主要家教對話內容（條理清晰、容易閱讀）。
-   - memoryHook：1 句簡短好背的速記口訣或數字對照提示（若無需則填 ""）。
-   - practiceQuestion：延伸練習小問題（若 reply 本身已經出題待答，則填 "" 避免重複）。`;
+   - 若使用者要求「出題考我」，請出 1 題情境理解題或條件判斷題，先不要直接寫出答案。
+   - 若使用者作答，立即批改對錯、補齊漏掉的法定要件，並用邏輯說明為什麼這樣規定。
+4. 全程使用繁體中文（台灣）。`;
 
 const STUDY_TUTOR_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
-  required: ['reply', 'memoryHook', 'practiceQuestion'],
+  required: ['reply', 'memoryHook', 'practiceQuestion', 'comparisonTable', 'mermaidCode'],
   properties: {
     reply: { type: 'string' },
     memoryHook: { type: 'string' },
     practiceQuestion: { type: 'string' },
+    comparisonTable: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['title', 'headers', 'rows'],
+      properties: {
+        title: { type: 'string' },
+        headers: { type: 'array', items: { type: 'string' } },
+        rows: {
+          type: 'array',
+          items: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+        },
+      },
+    },
+    mermaidCode: { type: 'string' },
   },
 };
 
@@ -62,6 +79,7 @@ export async function runStudyTutorTurn(
           category: options.request.studyGuideContext.category,
           overview: options.request.studyGuideContext.overview,
           mnemonics: options.request.studyGuideContext.mnemonics,
+          comparisonTables: options.request.studyGuideContext.comparisonTables ?? [],
           sections: compactSections,
         },
         learnerMessage: options.request.message.trim(),
@@ -97,7 +115,23 @@ export async function runStudyTutorTurn(
       reply?: string;
       memoryHook?: string;
       practiceQuestion?: string;
+      comparisonTable?: {
+        title?: string;
+        headers?: string[];
+        rows?: string[][];
+      };
+      mermaidCode?: string;
     };
+
+    const hasTable =
+      parsed.comparisonTable &&
+      Array.isArray(parsed.comparisonTable.headers) &&
+      parsed.comparisonTable.headers.length > 0 &&
+      Array.isArray(parsed.comparisonTable.rows) &&
+      parsed.comparisonTable.rows.length > 0;
+
+    const cleanedDiagram =
+      typeof parsed.mermaidCode === 'string' ? cleanMermaidCode(parsed.mermaidCode) : '';
 
     return {
       conversationId: response.id,
@@ -105,6 +139,14 @@ export async function runStudyTutorTurn(
       reply: parsed.reply?.trim() || rawOutput,
       memoryHook: parsed.memoryHook?.trim() || '',
       practiceQuestion: parsed.practiceQuestion?.trim() || '',
+      comparisonTable: hasTable
+        ? {
+            title: parsed.comparisonTable?.title?.trim() || '重點比較對照表',
+            headers: parsed.comparisonTable!.headers!,
+            rows: parsed.comparisonTable!.rows!,
+          }
+        : null,
+      ...(cleanedDiagram ? { mermaidCode: cleanedDiagram } : {}),
       disclaimer: '本陪讀助教僅依據目前教材協助個人記憶練習，正式法規認定與考試規定仍以官方最新公告為準。',
     };
   } catch {

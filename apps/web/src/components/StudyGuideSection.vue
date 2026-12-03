@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { KnowledgeCategory, StudyGuideDocument } from '@safeagent/shared';
+import type {
+  KnowledgeCategory,
+  StudyGuideDocument,
+  StudyGuideModelChoice,
+} from '@safeagent/shared';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,14 +17,17 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  GitBranch,
   HelpCircle,
   Lightbulb,
   Loader2,
   Pencil,
   Sparkles,
+  Table2,
   Trash2,
   X,
 } from 'lucide-vue-next';
+import MermaidDiagram from '@/components/MermaidDiagram.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import StudyTutorPanel from '@/components/StudyTutorPanel.vue';
 import { ApiClientError } from '@/services/api-client';
@@ -42,6 +49,7 @@ const isAgentEnabled = computed(() => Boolean(systemStore.config?.agentEnabled))
 const customTitleInput = ref('');
 const selectedCategory = ref<KnowledgeCategory | ''>('');
 const useAiEnhancement = ref(true);
+const selectedAiModel = ref<StudyGuideModelChoice>('gpt-4.1-mini');
 const showPasteBox = ref(false);
 const pastedTitle = ref('');
 const pastedText = ref('');
@@ -158,6 +166,7 @@ async function convertTextToStudyGuide(params: {
           sourceType: params.sourceType,
           ...(preferredCategory ? { category: preferredCategory } : {}),
           rawText: params.rawText,
+          model: selectedAiModel.value,
         });
         const createdAt = new Date().toISOString();
         const guide: StudyGuideDocument = {
@@ -165,6 +174,8 @@ async function convertTextToStudyGuide(params: {
           title: aiResult.title,
           category: aiResult.category,
           overview: aiResult.overview,
+          comparisonTables: aiResult.comparisonTables ?? [],
+          diagrams: aiResult.diagrams ?? [],
           sections: aiResult.sections,
           flashcards: aiResult.flashcards,
           mnemonics: aiResult.mnemonics,
@@ -183,7 +194,7 @@ async function convertTextToStudyGuide(params: {
         };
         learningStore.addStudyGuide(guide);
         selectedGuideId.value = guide.id;
-        statusMessage.value = `已完成 AI 記憶重整並建立「${guide.title}」互動 HTML 教材。`;
+        statusMessage.value = `已完成 AI 圖示與表格整理（${guide.model}），建立「${guide.title}」互動 HTML 教材。`;
         return;
       } catch (err) {
         if (!(err instanceof ApiClientError && (err.isNetworkError || err.isTimeout))) {
@@ -366,36 +377,52 @@ function handleDeleteGuide(id: string): void {
 
     <!-- Upload & Conversion Controls -->
     <div class="grid grid-cols-12 gap-3 items-end text-xs">
-      <div class="col-span-4">
+      <div class="col-span-3">
         <label class="block font-semibold text-[#475569] mb-1" for="study-custom-title">
-          教材主題名稱（選填，預設使用檔名）
+          教材主題名稱（選填）
         </label>
         <input
           id="study-custom-title"
           v-model="customTitleInput"
           data-testid="study-guide-title-input"
           type="text"
-          placeholder="例如：高架作業與墜落預防重點整理"
+          placeholder="例如：高架作業防墜規定"
           class="w-full rounded border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
         />
       </div>
 
-      <div class="col-span-3">
+      <div class="col-span-2">
         <label class="block font-semibold text-[#475569] mb-1" for="study-category-select">
-          領域分類（選填，可自動偵測）
+          領域分類
         </label>
         <select
           id="study-category-select"
           v-model="selectedCategory"
-          class="w-full rounded border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
+          class="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
         >
-          <option value="">自動偵測領域分類</option>
+          <option value="">自動偵測</option>
           <option v-for="cat in props.categories" :key="cat" :value="cat">{{ cat }}</option>
         </select>
       </div>
 
-      <div class="col-span-3 flex items-center pb-2">
-        <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-[#334155]">
+      <div class="col-span-3">
+        <label class="block font-semibold text-[#475569] mb-1" for="study-ai-model-select">
+          分析模式（OpenAI 共用金鑰）
+        </label>
+        <select
+          id="study-ai-model-select"
+          v-model="selectedAiModel"
+          :disabled="!isAgentEnabled || !useAiEnhancement"
+          data-testid="study-ai-model-select"
+          class="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs focus:border-[#0F766E] focus:outline-none disabled:bg-slate-100"
+        >
+          <option value="gpt-4.1-mini">gpt-4.1-mini（標準・約 NT$0.35/份）</option>
+          <option value="gpt-4.1">gpt-4.1（深度圖表・約 NT$1.7/份）</option>
+        </select>
+      </div>
+
+      <div class="col-span-2 flex items-center pb-2">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer text-xs text-[#334155]">
           <input
             v-model="useAiEnhancement"
             type="checkbox"
@@ -404,7 +431,7 @@ function handleDeleteGuide(id: string): void {
           />
           <span class="inline-flex items-center gap-1">
             <Sparkles class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
-            <span>{{ isAgentEnabled ? '結合 AI 提煉口訣與閃卡' : '本機智慧拆章（AI 未連線）' }}</span>
+            <span>{{ isAgentEnabled ? 'AI 圖表分析' : '本機模式' }}</span>
           </span>
         </label>
       </div>
@@ -416,7 +443,7 @@ function handleDeleteGuide(id: string): void {
         >
           <Loader2 v-if="isConverting" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           <FileUp v-else class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{{ isConverting ? '轉換中...' : '上傳 PDF / Word' }}</span>
+          <span>{{ isConverting ? '分析中...' : '上傳 PDF / Word' }}</span>
           <input
             type="file"
             accept=".pdf,.docx,.md,.markdown,.txt"
@@ -530,6 +557,78 @@ function handleDeleteGuide(id: string): void {
             <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
             <span>新分頁開啟</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Visual Diagrams (Flowcharts / Decision Trees / Mind Maps) -->
+      <div
+        v-if="selectedGuide.diagrams && selectedGuide.diagrams.length > 0"
+        data-testid="study-diagrams-section"
+        class="space-y-3"
+      >
+        <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
+          <GitBranch class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+          <span>圖示記憶區（流程圖／判定樹／概念架構）</span>
+        </div>
+        <div class="grid grid-cols-1 gap-3">
+          <MermaidDiagram
+            v-for="diag in selectedGuide.diagrams"
+            :key="diag.id"
+            :code="diag.mermaidCode"
+            :title="diag.title"
+            :caption="diag.caption"
+          />
+        </div>
+      </div>
+
+      <!-- Structured Comparison Tables -->
+      <div
+        v-if="selectedGuide.comparisonTables && selectedGuide.comparisonTables.length > 0"
+        data-testid="study-tables-section"
+        class="space-y-3"
+      >
+        <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
+          <Table2 class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+          <span>表格分析（條件對照・法規差異整理）</span>
+        </div>
+        <div
+          v-for="tbl in selectedGuide.comparisonTables"
+          :key="tbl.id"
+          class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5"
+        >
+          <h5 class="text-xs font-semibold text-[#1E293B]">{{ tbl.title }}</h5>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-xs">
+              <thead>
+                <tr class="bg-teal-50 text-[#0F766E] text-left">
+                  <th
+                    v-for="header in tbl.headers"
+                    :key="header"
+                    class="border border-[#E2E8F0] px-3 py-2 font-semibold"
+                  >
+                    {{ header }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rIdx) in tbl.rows" :key="rIdx" class="even:bg-[#F8FAFC]">
+                  <td
+                    v-for="(cell, cIdx) in row"
+                    :key="cIdx"
+                    class="border border-[#E2E8F0] px-3 py-2 text-[#334155]"
+                  >
+                    {{ cell }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div
+            v-if="tbl.takeaway"
+            class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[11px] text-[#115E59]"
+          >
+            <strong>比較關鍵：</strong>{{ tbl.takeaway }}
+          </div>
         </div>
       </div>
 
@@ -772,7 +871,7 @@ function handleDeleteGuide(id: string): void {
                 {{ guide.category }}
               </span>
               <span class="text-[#64748B]">
-                {{ guide.sections.length }} 章節 · {{ guide.flashcards.length }} 閃卡
+                {{ (guide.diagrams?.length ?? 0) }} 圖 · {{ (guide.comparisonTables?.length ?? 0) }} 表 · {{ guide.sections.length }} 單元
               </span>
             </div>
             <span class="inline-flex items-center gap-1 font-medium text-[#0F766E]">

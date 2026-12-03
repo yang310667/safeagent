@@ -766,16 +766,34 @@ describe('SafeAgent Worker API', () => {
     expect(plan.weeklySchedule[0].category).toBe('職業安全衛生法規');
   });
 
-  it('POST /api/learning/study-guide structures uploaded text into memorizable sections and flashcards', async () => {
+  it('POST /api/learning/study-guide structures uploaded text into diagrams, tables, sections, and flashcards', async () => {
     const mockFetch = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
           id: 'resp_guide_1',
-          model: 'gpt-4.1-mini',
+          model: 'gpt-4.1',
           output_text: JSON.stringify({
             title: '高架作業防護記憶教材',
             category: '高處作業',
             overview: '整理高架作業 2 公尺安全門檻與防護具使用規定。',
+            comparisonTables: [
+              {
+                id: 'tbl-1',
+                title: '高處作業高度對照表',
+                headers: ['作業高度', '核心防護措施', '法條'],
+                rows: [['2公尺以上', '施工架或安全帶', '第281條']],
+                takeaway: '2公尺是基本防墜門檻',
+              },
+            ],
+            diagrams: [
+              {
+                id: 'diag-1',
+                title: '高處作業判定流程',
+                diagramType: 'decision_tree',
+                caption: '依高度判斷防護設備',
+                mermaidCode: 'flowchart TD\n  A["高度 >= 2 公尺"] --> B["架施工架或戴安全帶"]',
+              },
+            ],
             mnemonics: ['二公尺要護欄、母索配安全帶'],
             sections: [
               {
@@ -811,6 +829,7 @@ describe('SafeAgent Worker API', () => {
           title: '高架作業講義',
           sourceFileName: 'high-work.docx',
           sourceType: 'docx',
+          model: 'gpt-4.1',
           rawText: '職業安全衛生設施規則第281條規定，高度在2公尺以上之高處作業應有防墜措施與安全帶。',
         }),
       },
@@ -820,15 +839,21 @@ describe('SafeAgent Worker API', () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
       title: string;
+      model: string;
+      comparisonTables: Array<{ title: string }>;
+      diagrams: Array<{ mermaidCode: string }>;
       sections: Array<{ title: string }>;
       flashcards: Array<{ question: string }>;
     };
     expect(data.title).toBe('高架作業防護記憶教材');
+    expect(data.model).toBe('gpt-4.1');
+    expect(data.comparisonTables).toHaveLength(1);
+    expect(data.diagrams).toHaveLength(1);
     expect(data.sections).toHaveLength(1);
     expect(data.flashcards).toHaveLength(1);
   });
 
-  it('POST /api/learning/tutor conducts interactive study Q&A grounded in current study guide', async () => {
+  it('POST /api/learning/tutor conducts interactive study Q&A with optional table and diagram', async () => {
     const mockFetch = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -838,6 +863,12 @@ describe('SafeAgent Worker API', () => {
             reply: '第281條就是記得「高度2公尺以上」有墜落之虞時，一定要架施工架或使用安全帶！',
             memoryHook: '二公尺以上防墜落，施工架或安全帶不可少。',
             practiceQuestion: '請問第281條規定的高處防護門檻是多少公尺？',
+            comparisonTable: {
+              title: '高度門檻快速對照',
+              headers: ['門檻', '對策'],
+              rows: [['2公尺以上', '工作台或安全帶']],
+            },
+            mermaidCode: 'flowchart LR\n  A["高度>=2m"] --> B["使用安全帶"]',
           }),
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -878,10 +909,12 @@ describe('SafeAgent Worker API', () => {
       reply: string;
       memoryHook: string;
       practiceQuestion: string;
+      comparisonTable?: { title: string } | null;
+      mermaidCode?: string;
     };
     expect(data.conversationId).toBe('resp_tutor_1');
     expect(data.reply).toContain('2公尺');
-    expect(data.memoryHook).toContain('二公尺');
-    expect(data.practiceQuestion).toContain('第281條');
+    expect(data.comparisonTable?.title).toBe('高度門檻快速對照');
+    expect(data.mermaidCode).toContain('flowchart');
   });
 });

@@ -154,6 +154,7 @@ learningRoutes.post('/learning/study-guide', async (c) => {
         sourceType:
           body.sourceType === 'pdf' || body.sourceType === 'docx' ? body.sourceType : 'markdown',
         ...(typeof body.category === 'string' ? { category: body.category as KnowledgeCategory } : {}),
+        ...(body.model === 'gpt-4.1-mini' || body.model === 'gpt-4.1' ? { model: body.model } : {}),
         rawText: body.rawText.trim(),
       },
     });
@@ -239,6 +240,9 @@ learningRoutes.post('/learning/tutor', async (c) => {
           mnemonics: Array.isArray(body.studyGuideContext.mnemonics)
             ? body.studyGuideContext.mnemonics.slice(0, 6)
             : [],
+          ...(Array.isArray(body.studyGuideContext.comparisonTables)
+            ? { comparisonTables: body.studyGuideContext.comparisonTables.slice(0, 3) }
+            : {}),
           sections: Array.isArray(body.studyGuideContext.sections)
             ? body.studyGuideContext.sections.slice(0, 8)
             : [],

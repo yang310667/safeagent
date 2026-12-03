@@ -243,14 +243,34 @@ export interface StudyFlashcard {
   hint?: string;
 }
 
+export interface StudyComparisonTable {
+  id: string;
+  title: string;
+  headers: string[];
+  rows: string[][];
+  takeaway?: string;
+}
+
+export interface StudyVisualDiagram {
+  id: string;
+  title: string;
+  diagramType: 'flowchart' | 'mindmap' | 'decision_tree';
+  caption: string;
+  mermaidCode: string;
+}
+
 export interface StudyGuideStructurePayload {
   title: string;
   category: KnowledgeCategory;
   overview: string;
+  comparisonTables?: StudyComparisonTable[];
+  diagrams?: StudyVisualDiagram[];
   sections: StudyGuideSection[];
   flashcards: StudyFlashcard[];
   mnemonics: string[];
 }
+
+export type StudyGuideModelChoice = 'gpt-4.1-mini' | 'gpt-4.1';
 
 export interface StudyGuideGenerateRequest {
   title: string;
@@ -258,6 +278,7 @@ export interface StudyGuideGenerateRequest {
   sourceType: StudyMaterialSourceType;
   category?: KnowledgeCategory;
   rawText: string;
+  model?: StudyGuideModelChoice;
 }
 
 export interface StudyGuideDocument extends StudyGuideStructurePayload {
@@ -285,6 +306,7 @@ export interface StudyTutorRequest {
     category: KnowledgeCategory;
     overview: string;
     mnemonics: string[];
+    comparisonTables?: StudyComparisonTable[];
     sections: StudyTutorContextSection[];
   };
 }
@@ -295,6 +317,12 @@ export interface StudyTutorResponse {
   reply: string;
   memoryHook: string;
   practiceQuestion: string;
+  comparisonTable?: {
+    title: string;
+    headers: string[];
+    rows: string[][];
+  } | null;
+  mermaidCode?: string;
   disclaimer: string;
 }
 

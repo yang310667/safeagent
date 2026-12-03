@@ -1,9 +1,12 @@
 import type {
   KnowledgeCategory,
+  StudyComparisonTable,
   StudyFlashcard,
   StudyGuideGenerateRequest,
+  StudyGuideModelChoice,
   StudyGuideSection,
   StudyGuideStructurePayload,
+  StudyVisualDiagram,
 } from '@safeagent/shared';
 import {
   AgentServiceError,
@@ -12,20 +15,35 @@ import {
   extractOutputText,
 } from './responses-client';
 
-const STUDY_GUIDE_INSTRUCTIONS = `你是 SafeAgent 的職業安全衛生「互動記憶教材整理助手」。
-你的任務是將使用者上傳的教材、講義或法規原文，整理成「極易閱讀、重點凸顯且有助記憶」的結構化教材資料。
+const ALLOWED_MODELS: ReadonlySet<StudyGuideModelChoice> = new Set(['gpt-4.1-mini', 'gpt-4.1']);
+
+const STUDY_GUIDE_INSTRUCTIONS = `你是 SafeAgent 的職業安全衛生「視覺化圖解與表格記憶教材架構師（Visual Study Architect）」。
+你的任務是將使用者上傳的教材、講義或法規原文，重整成**一看就懂邏輯、不靠硬背頁碼或單一數字**的高效學習教材。
 
 請嚴格遵守以下規範：
-1. 忠實於原文：僅能重組、摘要與提煉使用者提供之原文內容，絕對不得編造原文未出現的法條條號、數字規定或虛構案例。
-2. 繁體中文（台灣）：所有文字皆使用流暢清楚的繁體中文。
-3. 章節拆解：將長文拆成 2 至 8 個主題清楚的單元（sections），每個單元包含簡短摘要（summary）、條列重點（bulletPoints）、關鍵詞／數字（keyTerms，如法條號、公尺數、時間、縮寫）與記憶提示（memoryTip）。
-4. 記憶口訣（mnemonics）：提煉 2 至 5 條真正好背的順口溜、對照口訣或核心背誦公式（若原文無特殊口訣可整理核心數字對照記憶法，無則回傳空陣列）。
-5. 記憶閃卡（flashcards）：依據原文重要規定或考點，設計 3 至 8 題「問題 → 解答」主動回憶測驗卡，幫助使用者背誦。`;
+1. 忠實於原文：僅能重組、歸納與視覺化使用者提供之原文內容，絕對不得編造原文中未出現的法條條號、數字門檻或虛構罰則。
+2. 全程使用繁體中文（台灣），徹底擺脫 PDF 分頁順序束縛，改以「邏輯概念、條件判斷、實務對照」重新歸納。
+3. **比較對照表（comparisonTables）**：至少產出 1 至 3 張結構化對照表！把法規中容易搞混的條件、門檻（如不同高度/人數/時間）、應採取的設備措施、責任歸屬或作業前中後檢查項目做成表格（headers 與 rows 每列欄位數務必一致），並寫出 1 句 takeaway 點出比較核心。
+4. **視覺化圖示（diagrams，使用 Mermaid 語法）**：產出 1 至 2 張幫助理解與記憶的 Mermaid 圖表（優先用 flowchart TD / flowchart LR 或 mindmap）：
+   - 流程或條件規定：畫成「條件判定樹」或「標準作業步驟流程圖」（例如：A["開始檢查"] --> B{"條件判斷?"} -->|"是"| C["處置方式"]）。
+   - 多分支管理分類：畫成結構化架構圖。
+   - **Mermaid 語法防錯鐵則**：所有包含中文、括號、數字、冒號、斜線的節點文字，一律用雙引號包住，例如 N1["高度 >= 2 公尺（防墜規定）"]，且節點 ID 僅使用英文字母與數字（如 N1、N2），不可在 ID 使用中文或空白。
+5. **邏輯單元（sections）**：拆成 2 至 6 個概念清楚的學習單元，說明「為什麼這樣規定」與條列重點，並標出 keyTerms 與 memoryTip。
+6. **記憶口訣（mnemonics）與主動回憶閃卡（flashcards）**：提供好記的對照口訣，以及針對「條件判斷與原因理解」的 3 至 6 題問答閃卡（不要只考死背數字）。`;
 
 const STUDY_GUIDE_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'category', 'overview', 'sections', 'flashcards', 'mnemonics'],
+  required: [
+    'title',
+    'category',
+    'overview',
+    'comparisonTables',
+    'diagrams',
+    'sections',
+    'flashcards',
+    'mnemonics',
+  ],
   properties: {
     title: { type: 'string' },
     category: {
@@ -44,6 +62,45 @@ const STUDY_GUIDE_SCHEMA: Record<string, unknown> = {
       ],
     },
     overview: { type: 'string' },
+    comparisonTables: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'title', 'headers', 'rows', 'takeaway'],
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          headers: { type: 'array', items: { type: 'string' } },
+          rows: {
+            type: 'array',
+            items: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          takeaway: { type: 'string' },
+        },
+      },
+    },
+    diagrams: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'title', 'diagramType', 'caption', 'mermaidCode'],
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          diagramType: {
+            type: 'string',
+            enum: ['flowchart', 'mindmap', 'decision_tree'],
+          },
+          caption: { type: 'string' },
+          mermaidCode: { type: 'string' },
+        },
+      },
+    },
     mnemonics: {
       type: 'array',
       items: { type: 'string' },
@@ -92,13 +149,26 @@ export interface StudyGuideAiResult extends StudyGuideStructurePayload {
   model: string;
 }
 
+export function cleanMermaidCode(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```mermaid\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+}
+
 export async function generateAiStudyGuide(
   options: GenerateStudyGuideOptions,
 ): Promise<StudyGuideAiResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const resolvedModel = options.model?.trim() || DEFAULT_OPENAI_MODEL;
+  const requestedModel = options.request.model;
+  const resolvedModel =
+    requestedModel && ALLOWED_MODELS.has(requestedModel)
+      ? requestedModel
+      : options.model?.trim() || DEFAULT_OPENAI_MODEL;
 
-  const trimmedSource = options.request.rawText.trim().slice(0, 12000);
+  const trimmedSource = options.request.rawText.trim().slice(0, 18000);
   const userPrompt = JSON.stringify(
     {
       title: options.request.title,
@@ -120,7 +190,7 @@ export async function generateAiStudyGuide(
       text: {
         format: {
           type: 'json_schema',
-          name: 'safeagent_study_guide',
+          name: 'safeagent_visual_study_guide',
           strict: true,
           schema: STUDY_GUIDE_SCHEMA,
         },
@@ -136,6 +206,36 @@ export async function generateAiStudyGuide(
 
   try {
     const parsed = JSON.parse(rawOutput) as Partial<StudyGuideStructurePayload>;
+
+    const comparisonTables: StudyComparisonTable[] = Array.isArray(parsed.comparisonTables)
+      ? parsed.comparisonTables
+          .map((tbl, idx) => ({
+            id: tbl.id?.trim() || `tbl-${idx + 1}`,
+            title: tbl.title?.trim() || `重點比較表 ${idx + 1}`,
+            headers: Array.isArray(tbl.headers) ? tbl.headers.map((h) => String(h).trim()) : [],
+            rows: Array.isArray(tbl.rows)
+              ? tbl.rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c).trim()) : []))
+              : [],
+            ...(tbl.takeaway?.trim() ? { takeaway: tbl.takeaway.trim() } : {}),
+          }))
+          .filter((tbl) => tbl.headers.length > 0 && tbl.rows.length > 0)
+      : [];
+
+    const diagrams: StudyVisualDiagram[] = Array.isArray(parsed.diagrams)
+      ? parsed.diagrams
+          .map((diag, idx) => ({
+            id: diag.id?.trim() || `diag-${idx + 1}`,
+            title: diag.title?.trim() || `概念視覺圖解 ${idx + 1}`,
+            diagramType:
+              diag.diagramType === 'mindmap' || diag.diagramType === 'decision_tree'
+                ? diag.diagramType
+                : ('flowchart' as const),
+            caption: diag.caption?.trim() || '',
+            mermaidCode: cleanMermaidCode(diag.mermaidCode || ''),
+          }))
+          .filter((diag) => diag.mermaidCode.length > 0)
+      : [];
+
     const sections: StudyGuideSection[] = Array.isArray(parsed.sections)
       ? parsed.sections.map((sec, idx) => ({
           id: sec.id?.trim() || `part-${idx + 1}`,
@@ -164,6 +264,8 @@ export async function generateAiStudyGuide(
       title: parsed.title?.trim() || options.request.title,
       category: (parsed.category || options.request.category || '職安基礎') as KnowledgeCategory,
       overview: parsed.overview?.trim() || '由 AI 依據上傳教材原文結構化整理。',
+      comparisonTables,
+      diagrams,
       sections,
       flashcards: flashcards.filter((f) => f.question && f.answer),
       mnemonics: Array.isArray(parsed.mnemonics)

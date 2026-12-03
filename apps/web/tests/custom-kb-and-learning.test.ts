@@ -155,8 +155,12 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
       rawText: extractedText,
     });
     expect(guide.sections.length).toBeGreaterThan(0);
+    expect(guide.comparisonTables && guide.comparisonTables.length > 0).toBe(true);
+    expect(guide.diagrams && guide.diagrams.length > 0).toBe(true);
     expect(guide.flashcards.length).toBeGreaterThan(0);
     expect(guide.htmlContent).toContain('recall-token');
+    expect(guide.htmlContent).toContain('class="mermaid"');
+    expect(guide.htmlContent).toContain('class="cmp-table"');
     expect(guide.htmlContent).toContain('<!DOCTYPE html>');
 
     const learningStore = useLearningStore();
@@ -168,12 +172,14 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
 
     await wrapper.get('[data-testid="study-guide-card"]').trigger('click');
     expect(wrapper.find('[data-testid="study-guide-reader"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="study-diagrams-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="study-tables-section"]').exists()).toBe(true);
 
     // Toggle recall mask mode and expand flashcard answer
     await wrapper.get('[data-testid="toggle-recall-mask-btn"]').trigger('click');
     expect(wrapper.get('[data-testid="toggle-recall-mask-btn"]').text()).toContain('關閉遮罩');
 
-    // Study Tutor Agent panel interacts with live mocked backend
+    // Study Tutor Agent panel interacts with live mocked backend and renders table + diagram
     const systemStore = useSystemStore();
     systemStore.config = {
       agentEnabled: true,
@@ -191,6 +197,12 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
             reply: '記住口訣：清潔機械必先停機並執行 LOTO 上鎖掛牌！',
             memoryHook: '清檢修機械，停機上鎖再動手。',
             practiceQuestion: '清潔輸送帶前應執行哪兩項動作？',
+            comparisonTable: {
+              title: 'LOTO 與一般開關差異',
+              headers: ['項目', '作法'],
+              rows: [['上鎖掛牌', '個人專用鎖頭與標示牌']],
+            },
+            mermaidCode: 'flowchart TD\n  A["停機"] --> B["上鎖掛牌"]',
             disclaimer: '僅供學習輔助。',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -206,5 +218,6 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
 
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('LOTO 上鎖掛牌');
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('速記口訣');
+    expect(wrapper.find('[data-testid="tutor-comparison-table"]').exists()).toBe(true);
   });
 });

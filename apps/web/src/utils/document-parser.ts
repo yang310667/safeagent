@@ -82,6 +82,37 @@ export function parseMarkdownOrTextContent(rawText: string, fileName: string): P
   };
 }
 
+const PDF_PAGE_NOISE_REGEX =
+  /^[-—–\s]*(?:第?\s*\d+\s*頁(?:\s*\/\s*共?\s*\d+\s*頁?)?|page\s*\d+(?:\s*of\s*\d+)?|\d+\s*\/\s*\d+|\d{1,3})[-—–\s]*$/i;
+
+function isStructuralLine(line: string): boolean {
+  return /^(?:#{1,3}\s+|第\s*[一二三四五六七八九十\d]+\s*[章節條單元款]|【[^】]+】|[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]+、|（[一二三四五六七八九十\d]+）|[-*•●◆▪]|\d+[.)、])/.test(
+    line,
+  );
+}
+
+function cleanAndReflowPdfLines(rawLines: string[]): string {
+  const cleaned = rawLines
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => line.length > 0 && !PDF_PAGE_NOISE_REGEX.test(line));
+
+  const merged: string[] = [];
+  for (const line of cleaned) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      !isStructuralLine(line) &&
+      !/[。！？：；:!?]$/.test(prev) &&
+      prev.length < 180
+    ) {
+      merged[merged.length - 1] = `${prev}${/^[A-Za-z0-9]/.test(line) ? ' ' : ''}${line}`;
+    } else {
+      merged.push(line);
+    }
+  }
+  return merged.join('\n');
+}
+
 export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<string> {
   const [pdfjs, workerModule] = await Promise.all([
     import('pdfjs-dist'),
@@ -91,19 +122,48 @@ export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<str
 
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
   const pdf = await loadingTask.promise;
-  const maxPages = Math.min(pdf.numPages, 40);
-  const pageTexts: string[] = [];
+  const maxPages = Math.min(pdf.numPages, 60);
+  const allLines: string[] = [];
 
   for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
     const page = await pdf.getPage(pageNo);
     const content = await page.getTextContent();
-    const strings = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .filter(Boolean);
-    pageTexts.push(strings.join(' '));
+    let currentLine = '';
+    let lastY: number | null = null;
+
+    for (const item of content.items) {
+      if (!('str' in item)) continue;
+      const str = item.str;
+      const y = Array.isArray(item.transform) && typeof item.transform[5] === 'number'
+        ? item.transform[5]
+        : null;
+
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 4 && currentLine.trim()) {
+        allLines.push(currentLine.trim());
+        currentLine = '';
+      }
+
+      if (str) {
+        currentLine += currentLine && /^[A-Za-z0-9]/.test(str) && /[A-Za-z0-9]$/.test(currentLine)
+          ? ` ${str}`
+          : str;
+      }
+
+      if ('hasEOL' in item && item.hasEOL && currentLine.trim()) {
+        allLines.push(currentLine.trim());
+        currentLine = '';
+      }
+      if (y !== null) {
+        lastY = y;
+      }
+    }
+
+    if (currentLine.trim()) {
+      allLines.push(currentLine.trim());
+    }
   }
 
-  return pageTexts.join('\n\n').replace(/[ \t]+/g, ' ').trim();
+  return cleanAndReflowPdfLines(allLines);
 }
 
 function getLocalTagName(node: Element): string {
