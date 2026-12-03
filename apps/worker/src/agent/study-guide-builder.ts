@@ -27,7 +27,7 @@ const STUDY_GUIDE_INSTRUCTIONS = `你是 SafeAgent 的職業安全衛生「視�
 4. **視覺化圖示（diagrams，使用 Mermaid 語法）**：產出 1 至 2 張幫助理解與記憶的 Mermaid 圖表（優先用 flowchart TD / flowchart LR 或 mindmap）：
    - 流程或條件規定：畫成「條件判定樹」或「標準作業步驟流程圖」（例如：A["開始檢查"] --> B{"條件判斷?"} -->|"是"| C["處置方式"]）。
    - 多分支管理分類：畫成結構化架構圖。
-   - **Mermaid 語法防錯鐵則**：所有包含中文、括號、數字、冒號、斜線的節點文字，一律用雙引號包住，例如 N1["高度 >= 2 公尺（防墜規定）"]，且節點 ID 僅使用英文字母與數字（如 N1、N2），不可在 ID 使用中文或空白。
+   - **Mermaid 語法防錯鐵則**：所有包含中文、括號、數字、冒號、斜線的節點文字，一律用雙引號包住，例如 N1["高度 >= 2 公尺（防墜規定）"]，且節點 ID 僅使用英文字母與數字（如 N1、N2），不可在 ID 使用中文或空白。比較符號請統一使用純文字 >=、<=、>、<，切勿使用特殊控制字元。
 5. **邏輯單元（sections）**：拆成 2 至 6 個概念清楚的學習單元，說明「為什麼這樣規定」與條列重點，並標出 keyTerms 與 memoryTip。
 6. **記憶口訣（mnemonics）與主動回憶閃卡（flashcards）**：提供好記的對照口訣，以及針對「條件判斷與原因理解」的 3 至 6 題問答閃卡（不要只考死背數字）。`;
 
@@ -149,9 +149,19 @@ export interface StudyGuideAiResult extends StudyGuideStructurePayload {
   model: string;
 }
 
-export function cleanMermaidCode(raw: string): string {
+export function sanitizePlainText(raw: string): string {
   return raw
-    .trim()
+    .split('')
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127);
+    })
+    .join('')
+    .trim();
+}
+
+export function cleanMermaidCode(raw: string): string {
+  return sanitizePlainText(raw)
     .replace(/^```mermaid\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
@@ -211,12 +221,16 @@ export async function generateAiStudyGuide(
       ? parsed.comparisonTables
           .map((tbl, idx) => ({
             id: tbl.id?.trim() || `tbl-${idx + 1}`,
-            title: tbl.title?.trim() || `重點比較表 ${idx + 1}`,
-            headers: Array.isArray(tbl.headers) ? tbl.headers.map((h) => String(h).trim()) : [],
-            rows: Array.isArray(tbl.rows)
-              ? tbl.rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c).trim()) : []))
+            title: sanitizePlainText(tbl.title || '') || `重點比較表 ${idx + 1}`,
+            headers: Array.isArray(tbl.headers)
+              ? tbl.headers.map((h) => sanitizePlainText(String(h)))
               : [],
-            ...(tbl.takeaway?.trim() ? { takeaway: tbl.takeaway.trim() } : {}),
+            rows: Array.isArray(tbl.rows)
+              ? tbl.rows.map((r) =>
+                  Array.isArray(r) ? r.map((c) => sanitizePlainText(String(c))) : [],
+                )
+              : [],
+            ...(tbl.takeaway?.trim() ? { takeaway: sanitizePlainText(tbl.takeaway) } : {}),
           }))
           .filter((tbl) => tbl.headers.length > 0 && tbl.rows.length > 0)
       : [];
