@@ -65,9 +65,11 @@ const selectedGuide = computed(
 );
 
 const recallMaskActive = ref(false);
+const activeReaderTab = ref<'visual' | 'sections' | 'flashcards' | 'tutor'>('visual');
 const revealedTokenKeys = ref<Record<string, boolean>>({});
 const expandedSectionIds = ref<Record<string, boolean>>({});
 const revealedFlashcardIds = ref<Record<string, boolean>>({});
+const showOfficialLinks = ref(false);
 
 // Rename State
 const editingId = ref<string | null>(null);
@@ -77,6 +79,7 @@ watch(
   selectedGuide,
   (guide) => {
     if (!guide) return;
+    activeReaderTab.value = 'visual';
     const expanded: Record<string, boolean> = {};
     guide.sections.forEach((sec) => {
       expanded[sec.id] = true;
@@ -318,32 +321,44 @@ function handleDeleteGuide(id: string): void {
     data-testid="study-guide-studio"
   >
     <!-- Header & Official Resource Links -->
-    <div class="flex items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
-      <div class="space-y-1.5">
+    <div class="flex items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
+      <div class="space-y-1">
         <div class="flex items-center gap-2">
           <BookOpenCheck class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
           <h3 class="text-sm font-semibold text-[#1E293B]">
-            上傳 PDF / Word（.docx）製作好讀記憶 HTML 教材
+            PDF / Word 轉好讀圖表 HTML 教材
           </h3>
-          <StatusBadge label="支援考點遮罩・翻卡記憶・匯出 .html" tone="primary" :show-dot="false" />
+          <StatusBadge label="流程圖・對照表・閃卡" tone="primary" :show-dot="false" />
         </div>
-        <p class="text-xs text-[#64748B] leading-relaxed">
-          將職安課程講義、法規資料或檢定參考 PDF／Word 轉成結構化章節與主動回憶閃卡，支援一鍵遮罩法條與數字進行抽背，亦可下載成獨立的互動 HTML 教材檔離線複習。
+        <p class="text-xs text-[#64748B]">
+          上傳檔案或貼上重點，即自動整理為結構化圖表與對照表教材；點選下方主題卡開始複習。
         </p>
       </div>
 
-      <button
-        type="button"
-        class="shrink-0 px-3 py-1.5 rounded border border-[#E2E8F0] text-xs text-[#334155] hover:bg-slate-50 cursor-pointer"
-        @click="showPasteBox = !showPasteBox"
-      >
-        {{ showPasteBox ? '收合貼上文字區' : '或直接貼上文字轉教材' }}
-      </button>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          class="px-3 py-1.5 rounded border border-[#E2E8F0] text-xs text-[#475569] hover:bg-slate-50 cursor-pointer"
+          @click="showOfficialLinks = !showOfficialLinks"
+        >
+          {{ showOfficialLinks ? '收合官方載點' : '官方免費題庫載點' }}
+        </button>
+        <button
+          type="button"
+          class="px-3 py-1.5 rounded border border-[#E2E8F0] text-xs text-[#334155] hover:bg-slate-50 cursor-pointer"
+          @click="showPasteBox = !showPasteBox"
+        >
+          {{ showPasteBox ? '收合貼上區' : '貼上文字轉教材' }}
+        </button>
+      </div>
     </div>
 
-    <!-- Legal Official Resource Strip -->
-    <div class="rounded-md bg-[#F8FAFC] border border-[#E2E8F0] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
-      <span>官方免費公開教材／題庫下載管道（下載 PDF 後即可直接匯入下方工具轉為記憶 HTML）：</span>
+    <!-- Collapsible Official Resource Strip -->
+    <div
+      v-if="showOfficialLinks"
+      class="rounded-md bg-[#F8FAFC] border border-[#E2E8F0] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]"
+    >
+      <span>官方公開下載（下載 PDF 後即可上傳轉檔）：</span>
       <div class="flex flex-wrap items-center gap-3">
         <a
           href="https://www.wdasec.gov.tw/"
@@ -560,219 +575,282 @@ function handleDeleteGuide(id: string): void {
         </div>
       </div>
 
-      <!-- Visual Diagrams (Flowcharts / Decision Trees / Mind Maps) -->
-      <div
-        v-if="selectedGuide.diagrams && selectedGuide.diagrams.length > 0"
-        data-testid="study-diagrams-section"
-        class="space-y-3"
-      >
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-          <GitBranch class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>圖示記憶區（流程圖／判定樹／概念架構）</span>
-        </div>
-        <div class="grid grid-cols-1 gap-3">
-          <MermaidDiagram
-            v-for="diag in selectedGuide.diagrams"
-            :key="diag.id"
-            :code="diag.mermaidCode"
-            :title="diag.title"
-            :caption="diag.caption"
-          />
-        </div>
+      <!-- Topic Reader Switcher Tabs -->
+      <div class="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-3">
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeReaderTab === 'visual'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
+          "
+          @click="activeReaderTab = 'visual'"
+        >
+          1. 圖示與比較表（{{ (selectedGuide.diagrams?.length ?? 0) }} 圖 / {{ (selectedGuide.comparisonTables?.length ?? 0) }} 表）
+        </button>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeReaderTab === 'sections'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
+          "
+          @click="activeReaderTab = 'sections'"
+        >
+          2. 邏輯單元整理（{{ selectedGuide.sections.length }}）
+        </button>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeReaderTab === 'flashcards'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
+          "
+          @click="activeReaderTab = 'flashcards'"
+        >
+          3. 記憶閃卡測驗（{{ selectedGuide.flashcards.length }}）
+        </button>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeReaderTab === 'tutor'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
+          "
+          @click="activeReaderTab = 'tutor'"
+        >
+          4. AI 陪讀圖表助教
+        </button>
       </div>
 
-      <!-- Structured Comparison Tables -->
-      <div
-        v-if="selectedGuide.comparisonTables && selectedGuide.comparisonTables.length > 0"
-        data-testid="study-tables-section"
-        class="space-y-3"
-      >
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-          <Table2 class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>表格分析（條件對照・法規差異整理）</span>
-        </div>
+      <!-- Tab 1: Visual Diagrams & Comparison Tables + Mnemonics -->
+      <div v-show="activeReaderTab === 'visual'" class="space-y-4">
+        <!-- Visual Diagrams (Flowcharts / Decision Trees / Mind Maps) -->
         <div
-          v-for="tbl in selectedGuide.comparisonTables"
-          :key="tbl.id"
-          class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5"
+          v-if="selectedGuide.diagrams && selectedGuide.diagrams.length > 0"
+          data-testid="study-diagrams-section"
+          class="space-y-3"
         >
-          <h5 class="text-xs font-semibold text-[#1E293B]">{{ tbl.title }}</h5>
-          <div class="overflow-x-auto">
-            <table class="w-full border-collapse text-xs">
-              <thead>
-                <tr class="bg-teal-50 text-[#0F766E] text-left">
-                  <th
-                    v-for="header in tbl.headers"
-                    :key="header"
-                    class="border border-[#E2E8F0] px-3 py-2 font-semibold"
-                  >
-                    {{ header }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, rIdx) in tbl.rows" :key="rIdx" class="even:bg-[#F8FAFC]">
-                  <td
-                    v-for="(cell, cIdx) in row"
-                    :key="cIdx"
-                    class="border border-[#E2E8F0] px-3 py-2 text-[#334155]"
-                  >
-                    {{ cell }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
+            <GitBranch class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>圖示記憶區（流程圖／判定樹／概念架構）</span>
+          </div>
+          <div class="grid grid-cols-1 gap-3">
+            <MermaidDiagram
+              v-for="diag in selectedGuide.diagrams"
+              :key="diag.id"
+              :code="diag.mermaidCode"
+              :title="diag.title"
+              :caption="diag.caption"
+            />
+          </div>
+        </div>
+
+        <!-- Structured Comparison Tables -->
+        <div
+          v-if="selectedGuide.comparisonTables && selectedGuide.comparisonTables.length > 0"
+          data-testid="study-tables-section"
+          class="space-y-3"
+        >
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
+            <Table2 class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>表格分析（條件對照・法規差異整理）</span>
           </div>
           <div
-            v-if="tbl.takeaway"
-            class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[11px] text-[#115E59]"
+            v-for="tbl in selectedGuide.comparisonTables"
+            :key="tbl.id"
+            class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5"
           >
-            <strong>比較關鍵：</strong>{{ tbl.takeaway }}
+            <h5 class="text-xs font-semibold text-[#1E293B]">{{ tbl.title }}</h5>
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-xs">
+                <thead>
+                  <tr class="bg-teal-50 text-[#0F766E] text-left">
+                    <th
+                      v-for="header in tbl.headers"
+                      :key="header"
+                      class="border border-[#E2E8F0] px-3 py-2 font-semibold"
+                    >
+                      {{ header }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rIdx) in tbl.rows" :key="rIdx" class="even:bg-[#F8FAFC]">
+                    <td
+                      v-for="(cell, cIdx) in row"
+                      :key="cIdx"
+                      class="border border-[#E2E8F0] px-3 py-2 text-[#334155]"
+                    >
+                      {{ cell }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div
+              v-if="tbl.takeaway"
+              class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[11px] text-[#115E59]"
+            >
+              <strong>比較關鍵：</strong>{{ tbl.takeaway }}
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Mnemonics Callout -->
-      <div
-        v-if="selectedGuide.mnemonics.length > 0"
-        class="rounded-md border border-amber-200 bg-amber-50/70 p-4 space-y-2"
-      >
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-          <Lightbulb class="h-4 w-4 text-amber-600" aria-hidden="true" />
-          <span>記憶口訣與背誦速記提示</span>
-        </div>
-        <ul class="space-y-1 text-xs text-amber-950 list-disc pl-5">
-          <li v-for="mnemonic in selectedGuide.mnemonics" :key="mnemonic">{{ mnemonic }}</li>
-        </ul>
-      </div>
-
-      <!-- Expand / Collapse Controls -->
-      <div class="flex items-center justify-between text-xs">
-        <span class="font-semibold text-[#1E293B]">
-          結構化章節閱讀（共 {{ selectedGuide.sections.length }} 單元）
-          <span v-if="recallMaskActive" class="text-[#D97706] font-normal ml-2">
-            · 已遮罩法條與關鍵數字，點擊灰色方塊即可揭曉答案
-          </span>
-        </span>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="text-[#0F766E] hover:underline cursor-pointer"
-            @click="setAllSectionsExpanded(true)"
-          >
-            全部展開
-          </button>
-          <span class="text-[#CBD5E1]">|</span>
-          <button
-            type="button"
-            class="text-[#64748B] hover:underline cursor-pointer"
-            @click="setAllSectionsExpanded(false)"
-          >
-            全部收合
-          </button>
-        </div>
-      </div>
-
-      <!-- Collapsible Study Sections -->
-      <div class="space-y-3">
+        <!-- Mnemonics Callout -->
         <div
-          v-for="(sec, idx) in selectedGuide.sections"
-          :key="sec.id"
-          data-testid="study-guide-section-item"
-          class="rounded-md border border-[#E2E8F0] bg-white overflow-hidden"
+          v-if="selectedGuide.mnemonics.length > 0"
+          class="rounded-md border border-amber-200 bg-amber-50/70 p-4 space-y-2"
         >
-          <button
-            type="button"
-            class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-[#F8FAFC] hover:bg-slate-100/80 cursor-pointer"
-            @click="toggleSection(sec.id)"
-          >
-            <div class="flex items-center gap-2.5">
-              <span class="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold">
-                {{ idx + 1 }}
-              </span>
-              <span class="text-sm font-semibold text-[#1E293B]">{{ sec.title }}</span>
-            </div>
-            <ChevronDown
-              v-if="expandedSectionIds[sec.id]"
-              class="h-4 w-4 text-[#64748B]"
-              aria-hidden="true"
-            />
-            <ChevronRight v-else class="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-          </button>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+            <Lightbulb class="h-4 w-4 text-amber-600" aria-hidden="true" />
+            <span>記憶口訣與速記提示</span>
+          </div>
+          <ul class="space-y-1 text-xs text-amber-950 list-disc pl-5">
+            <li v-for="mnemonic in selectedGuide.mnemonics" :key="mnemonic">{{ mnemonic }}</li>
+          </ul>
+        </div>
+      </div>
 
-          <div v-if="expandedSectionIds[sec.id]" class="p-4 space-y-3 text-xs border-t border-[#E2E8F0]">
-            <p class="text-[#475569] leading-relaxed">{{ sec.summary }}</p>
-
-            <ul class="space-y-2 text-[#1E293B] leading-relaxed list-disc pl-5">
-              <li v-for="(pt, ptIdx) in sec.bulletPoints" :key="ptIdx">
-                <template v-for="(seg, sIdx) in splitSegments(pt)" :key="sIdx">
-                  <button
-                    v-if="seg.isKeyTerm"
-                    type="button"
-                    class="inline px-1.5 py-0.5 mx-0.5 rounded font-semibold transition-colors"
-                    :class="
-                      recallMaskActive && !revealedTokenKeys[`${sec.id}-${ptIdx}-${sIdx}`]
-                        ? 'bg-slate-300 text-transparent select-none cursor-pointer'
-                        : 'bg-amber-200/80 text-[#1E293B]'
-                    "
-                    @click="toggleRevealToken(`${sec.id}-${ptIdx}-${sIdx}`)"
-                  >
-                    {{ seg.text }}
-                  </button>
-                  <span v-else>{{ seg.text }}</span>
-                </template>
-              </li>
-            </ul>
-
-            <div
-              v-if="sec.memoryTip"
-              class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[#115E59]"
+      <!-- Tab 2: Expand / Collapse Sections -->
+      <div v-show="activeReaderTab === 'sections'" class="space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-[#1E293B]">
+            結構化單元閱讀（共 {{ selectedGuide.sections.length }} 單元）
+            <span v-if="recallMaskActive" class="text-[#D97706] font-normal ml-2">
+              · 已遮罩關鍵詞，點擊灰色方塊即可揭曉
+            </span>
+          </span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="text-[#0F766E] hover:underline cursor-pointer"
+              @click="setAllSectionsExpanded(true)"
             >
-              <strong>記憶重點：</strong>{{ sec.memoryTip }}
+              全部展開
+            </button>
+            <span class="text-[#CBD5E1]">|</span>
+            <button
+              type="button"
+              class="text-[#64748B] hover:underline cursor-pointer"
+              @click="setAllSectionsExpanded(false)"
+            >
+              全部收合
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div
+            v-for="(sec, idx) in selectedGuide.sections"
+            :key="sec.id"
+            data-testid="study-guide-section-item"
+            class="rounded-md border border-[#E2E8F0] bg-white overflow-hidden"
+          >
+            <button
+              type="button"
+              class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-[#F8FAFC] hover:bg-slate-100/80 cursor-pointer"
+              @click="toggleSection(sec.id)"
+            >
+              <div class="flex items-center gap-2.5">
+                <span class="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold">
+                  {{ idx + 1 }}
+                </span>
+                <span class="text-sm font-semibold text-[#1E293B]">{{ sec.title }}</span>
+              </div>
+              <ChevronDown
+                v-if="expandedSectionIds[sec.id]"
+                class="h-4 w-4 text-[#64748B]"
+                aria-hidden="true"
+              />
+              <ChevronRight v-else class="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+            </button>
+
+            <div v-if="expandedSectionIds[sec.id]" class="p-4 space-y-3 text-xs border-t border-[#E2E8F0]">
+              <p class="text-[#475569] leading-relaxed">{{ sec.summary }}</p>
+
+              <ul class="space-y-2 text-[#1E293B] leading-relaxed list-disc pl-5">
+                <li v-for="(pt, ptIdx) in sec.bulletPoints" :key="ptIdx">
+                  <template v-for="(seg, sIdx) in splitSegments(pt)" :key="sIdx">
+                    <button
+                      v-if="seg.isKeyTerm"
+                      type="button"
+                      class="inline px-1.5 py-0.5 mx-0.5 rounded font-semibold transition-colors"
+                      :class="
+                        recallMaskActive && !revealedTokenKeys[`${sec.id}-${ptIdx}-${sIdx}`]
+                          ? 'bg-slate-300 text-transparent select-none cursor-pointer'
+                          : 'bg-amber-200/80 text-[#1E293B]'
+                      "
+                      @click="toggleRevealToken(`${sec.id}-${ptIdx}-${sIdx}`)"
+                    >
+                      {{ seg.text }}
+                    </button>
+                    <span v-else>{{ seg.text }}</span>
+                  </template>
+                </li>
+              </ul>
+
+              <div
+                v-if="sec.memoryTip"
+                class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[#115E59]"
+              >
+                <strong>記憶重點：</strong>{{ sec.memoryTip }}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Active Recall Flashcards -->
-      <div v-if="selectedGuide.flashcards.length > 0" class="space-y-3 pt-2">
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-          <HelpCircle class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>自我檢測記憶閃卡（Active Recall，共 {{ selectedGuide.flashcards.length }} 題）</span>
+      <!-- Tab 3: Active Recall Flashcards -->
+      <div v-show="activeReaderTab === 'flashcards'" class="space-y-3">
+        <div v-if="selectedGuide.flashcards.length === 0" class="text-xs text-[#64748B] py-4">
+          此教材目前無閃卡題目。
         </div>
+        <template v-else>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
+            <HelpCircle class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>自我檢測記憶閃卡（Active Recall，共 {{ selectedGuide.flashcards.length }} 題）</span>
+          </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <article
-            v-for="(fc, fIdx) in selectedGuide.flashcards"
-            :key="fc.id"
-            data-testid="study-flashcard-item"
-            class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5 text-xs"
-          >
-            <div class="font-semibold text-[#1E293B] leading-relaxed">
-              Q{{ fIdx + 1 }}. {{ fc.question }}
-            </div>
-            <div v-if="fc.hint" class="text-[11px] text-[#64748B]">提示：{{ fc.hint }}</div>
-            <div>
-              <button
-                type="button"
-                class="px-2.5 py-1 rounded border border-[#0F766E] text-[#0F766E] text-[11px] font-medium hover:bg-teal-50 cursor-pointer"
-                @click="toggleFlashcard(fc.id)"
-              >
-                {{ revealedFlashcardIds[fc.id] ? '隱藏答案' : '顯示答案' }}
-              </button>
-            </div>
-            <div
-              v-if="revealedFlashcardIds[fc.id]"
-              class="rounded bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-[#334155] leading-relaxed"
+          <div class="grid grid-cols-2 gap-3">
+            <article
+              v-for="(fc, fIdx) in selectedGuide.flashcards"
+              :key="fc.id"
+              data-testid="study-flashcard-item"
+              class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5 text-xs"
             >
-              {{ fc.answer }}
-            </div>
-          </article>
-        </div>
+              <div class="font-semibold text-[#1E293B] leading-relaxed">
+                Q{{ fIdx + 1 }}. {{ fc.question }}
+              </div>
+              <div v-if="fc.hint" class="text-[11px] text-[#64748B]">提示：{{ fc.hint }}</div>
+              <div>
+                <button
+                  type="button"
+                  class="px-2.5 py-1 rounded border border-[#0F766E] text-[#0F766E] text-[11px] font-medium hover:bg-teal-50 cursor-pointer"
+                  @click="toggleFlashcard(fc.id)"
+                >
+                  {{ revealedFlashcardIds[fc.id] ? '隱藏答案' : '顯示答案' }}
+                </button>
+              </div>
+              <div
+                v-if="revealedFlashcardIds[fc.id]"
+                class="rounded bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-[#334155] leading-relaxed"
+              >
+                {{ fc.answer }}
+              </div>
+            </article>
+          </div>
+        </template>
       </div>
 
-      <!-- Dedicated Study Tutor Agent -->
-      <StudyTutorPanel :guide="selectedGuide" />
+      <!-- Tab 4: Dedicated Study Tutor Agent -->
+      <div v-show="activeReaderTab === 'tutor'">
+        <StudyTutorPanel :guide="selectedGuide" />
+      </div>
     </div>
 
     <!-- Saved Study Guides Topic Grid -->

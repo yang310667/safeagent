@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
@@ -17,6 +18,8 @@ import { useRiskStore } from '@/stores/risk';
 
 const router = useRouter();
 const riskStore = useRiskStore();
+const activeGuideTab = ref<'examples' | 'steps' | 'directory'>('examples');
+const selectedExampleId = ref<string>('guide-ex-1');
 
 const quickSteps = [
   {
@@ -94,29 +97,70 @@ function tryExampleInWorkspace(prompt: string): void {
 
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
-    <!-- Header Banner -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 flex items-start justify-between gap-6">
-      <div class="space-y-1.5">
-        <div class="flex items-center gap-2.5">
-          <h2 class="text-lg font-semibold text-[#1E293B]">使用說明與操作範例（User Guide）</h2>
-          <StatusBadge label="快速導覽・一鍵帶入測試" tone="success" />
+    <!-- Header Banner & Topic Switcher -->
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+      <div class="flex items-center justify-between gap-6">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-lg font-semibold text-[#1E293B]">使用說明與操作範例</h2>
+            <StatusBadge label="點擊主題切換・一鍵帶入實測" tone="success" :show-dot="false" />
+          </div>
+          <p class="text-xs text-[#64748B]">
+            依主題挑選實戰範例或操作流程，無需一次瀏覽全部文字。
+          </p>
         </div>
-        <p class="text-sm text-[#64748B]">
-          提供 SafeAgent 完整操作流程與實測作業情境範例，協助審查委員與學習者快速體驗多輪危害辨識、來源追溯與 5×5 風險矩陣評估。
-        </p>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#0F766E] text-white text-xs font-medium hover:bg-[#0D655E] transition-colors shrink-0 cursor-pointer"
+          @click="router.push('/workspace')"
+        >
+          <Bot class="h-4 w-4" aria-hidden="true" />
+          <span>前往 AI 風險評估</span>
+        </button>
       </div>
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#0F766E] text-white text-xs font-medium hover:bg-[#0D655E] transition-colors shrink-0 cursor-pointer"
-        @click="router.push('/workspace')"
-      >
-        <Bot class="h-4 w-4" aria-hidden="true" />
-        <span>前往 AI 風險評估</span>
-      </button>
+
+      <div class="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3">
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeGuideTab === 'examples'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeGuideTab = 'examples'"
+        >
+          操作範例庫
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeGuideTab === 'steps'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeGuideTab = 'steps'"
+        >
+          4 步驟使用流程
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeGuideTab === 'directory'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeGuideTab = 'directory'"
+        >
+          分頁導覽與安全邊界
+        </button>
+      </div>
     </section>
 
     <!-- 4-Step Flow -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+    <section v-show="activeGuideTab === 'steps'" class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
       <h3 class="text-sm font-semibold text-[#1E293B] flex items-center gap-2">
         <HelpCircle class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
         <span>4 步驟操作流程</span>
@@ -136,19 +180,33 @@ function tryExampleInWorkspace(prompt: string): void {
       </div>
     </section>
 
-    <!-- Interactive Examples -->
-    <section class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
+    <!-- Interactive Examples (Topic Selector) -->
+    <section v-show="activeGuideTab === 'examples'" class="space-y-4">
+      <div class="flex items-center justify-between gap-4 bg-white border border-[#E2E8F0] rounded-lg p-4">
+        <div class="flex flex-wrap items-center gap-2">
           <MessageSquarePlus class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>操作範例庫（點擊可直接帶入 AI 工作台）</span>
-        </h3>
-        <span class="text-xs text-[#64748B]">均為教學與測試用途情境</span>
+          <span class="text-xs font-semibold text-[#1E293B] mr-1">選擇範例主題：</span>
+          <button
+            v-for="ex in usageExamples"
+            :key="ex.id"
+            type="button"
+            class="px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors"
+            :class="
+              selectedExampleId === ex.id
+                ? 'bg-[#0F766E] text-white'
+                : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+            "
+            @click="selectedExampleId = ex.id"
+          >
+            {{ ex.title }}
+          </button>
+        </div>
       </div>
 
       <div class="space-y-4" data-testid="guide-examples-list">
         <article
           v-for="ex in usageExamples"
+          v-show="selectedExampleId === ex.id"
           :key="ex.id"
           class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4"
         >
@@ -190,7 +248,7 @@ function tryExampleInWorkspace(prompt: string): void {
     </section>
 
     <!-- Module Directory & Safety Reminder -->
-    <div class="grid grid-cols-12 gap-6 items-start">
+    <div v-show="activeGuideTab === 'directory'" class="grid grid-cols-12 gap-6 items-start">
       <section class="col-span-7 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
         <h3 class="text-sm font-semibold text-[#1E293B] flex items-center gap-2">
           <BookOpen class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import {
   AlertTriangle,
   Cpu,
@@ -13,6 +14,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import { useSystemStore } from '@/stores/system';
 
 const systemStore = useSystemStore();
+const activeAboutTab = ref<'overview' | 'stack' | 'sources'>('overview');
 
 const roadmapPhases = [
   { day: 'Day 1', title: '專案初始化與基礎架構', status: '已完成', tone: 'success' as const },
@@ -35,8 +37,59 @@ const dataSources = [
 
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Compact Header & Topic Tabs -->
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-3">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-semibold text-[#1E293B]">關於 SafeAgent 專案</h2>
+          <p class="text-xs text-[#64748B] mt-0.5">
+            點選下方主題檢視系統背景、技術架構或官方來源與免責聲明。
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3">
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeAboutTab === 'overview'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeAboutTab = 'overview'"
+        >
+          專案背景與開發動機
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeAboutTab === 'stack'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeAboutTab = 'stack'"
+        >
+          技術架構與開發進度
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeAboutTab === 'sources'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeAboutTab = 'sources'"
+        >
+          資料來源與使用免責
+        </button>
+      </div>
+    </section>
+
     <!-- Background & Motivation -->
-    <div class="grid grid-cols-12 gap-6">
+    <div v-show="activeAboutTab === 'overview'" class="grid grid-cols-12 gap-6">
       <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
         <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
           <Info class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
@@ -59,7 +112,7 @@ const dataSources = [
     </div>
 
     <!-- Tech Stack & Roadmap -->
-    <div class="grid grid-cols-12 gap-6">
+    <div v-show="activeAboutTab === 'stack'" class="grid grid-cols-12 gap-6">
       <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
         <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
           <Cpu class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
@@ -107,74 +160,76 @@ const dataSources = [
       </section>
     </div>
 
-    <!-- Data Sources & Limitations -->
-    <div class="grid grid-cols-12 gap-6">
-      <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
-        <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
-          <Database class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>官方資料來源（已於 Day 2 查證建檔）</span>
-        </h2>
-        <ul class="space-y-1.5 text-xs text-[#475569]">
-          <li v-for="source in dataSources" :key="source">· {{ source }}</li>
-        </ul>
-        <p class="text-[11px] text-[#64748B] pt-1">
-          知識庫法規條目與公開職災案例均來自勞動部職業安全衛生署及全國法規資料庫，並逐筆標註官方來源 URL 與修正／查證日期。
-        </p>
-      </section>
+    <!-- Data Sources, Limitations & Disclaimer -->
+    <div v-show="activeAboutTab === 'sources'" class="space-y-6">
+      <div class="grid grid-cols-12 gap-6">
+        <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
+          <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
+            <Database class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>官方資料來源（已於 Day 2 查證建檔）</span>
+          </h2>
+          <ul class="space-y-1.5 text-xs text-[#475569]">
+            <li v-for="source in dataSources" :key="source">· {{ source }}</li>
+          </ul>
+          <p class="text-[11px] text-[#64748B] pt-1">
+            知識庫法規條目與公開職災案例均來自勞動部職業安全衛生署及全國法規資料庫，並逐筆標註官方來源 URL 與修正／查證日期。
+          </p>
+        </section>
 
-      <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
-        <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
-          <ShieldAlert class="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-          <span>研究限制與技術邊界</span>
-        </h2>
-        <ul class="space-y-1.5 text-xs text-[#475569] leading-relaxed">
-          <li>· 目前已完成 Day 1–Day 7 全部階段建置並部署驗證（GitHub Pages + Cloudflare Workers），包含使用說明與範例分頁。</li>
-          <li>· AI 模型可能存在遺漏現場特殊條件或推論誤差，不得作為唯一決策依據。</li>
-          <li>· 系統未包含正式作業許可簽核功能，亦未完成現場實證評估。</li>
-        </ul>
+        <section class="col-span-6 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
+          <h2 class="text-base font-semibold text-[#1E293B] flex items-center gap-2">
+            <ShieldAlert class="h-4 w-4 text-[#D97706]" aria-hidden="true" />
+            <span>研究限制與技術邊界</span>
+          </h2>
+          <ul class="space-y-1.5 text-xs text-[#475569] leading-relaxed">
+            <li>· 目前已完成 Day 1–Day 7 全部階段建置並部署驗證（GitHub Pages + Cloudflare Workers），包含使用說明與範例分頁。</li>
+            <li>· AI 模型可能存在遺漏現場特殊條件或推論誤差，不得作為唯一決策依據。</li>
+            <li>· 系統未包含正式作業許可簽核功能，亦未完成現場實證評估。</li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Disclaimer & GitHub Repository -->
+      <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+        <div class="flex items-start gap-3">
+          <AlertTriangle class="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+          <div class="space-y-1">
+            <h2 class="text-base font-semibold text-[#1E293B]">使用免責聲明</h2>
+            <p class="text-xs text-[#475569] leading-relaxed">
+              本系統為自主學習與研究概念驗證（PoC）用途，所呈現之危害辨識、知識檢索與風險評估介面均不得取代專業職業安全衛生人員之現場勘查與評估，亦不構成任何法定職業安全衛生評估報告或作業安全許可。
+            </p>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-[#E2E8F0] flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs text-[#475569]">
+            <Github class="h-4 w-4 text-[#1E293B]" aria-hidden="true" />
+            <span>GitHub Repository：</span>
+            <span v-if="!systemStore.githubRepositoryUrl" class="text-[#64748B]">
+              尚未於環境變數（VITE_GITHUB_REPOSITORY_URL）設定
+            </span>
+          </div>
+
+          <a
+            v-if="systemStore.githubRepositoryUrl"
+            :href="systemStore.githubRepositoryUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E2E8F0] text-xs font-medium text-[#0F766E] hover:bg-teal-50 transition-colors"
+          >
+            <span>前往 GitHub Repository</span>
+            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+          <button
+            v-else
+            type="button"
+            disabled
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E2E8F0] bg-slate-100 text-xs font-medium text-slate-400 cursor-not-allowed"
+          >
+            <span>尚未設定 Repository 網址</span>
+          </button>
+        </div>
       </section>
     </div>
-
-    <!-- Disclaimer & GitHub Repository -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
-      <div class="flex items-start gap-3">
-        <AlertTriangle class="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
-        <div class="space-y-1">
-          <h2 class="text-base font-semibold text-[#1E293B]">使用免責聲明</h2>
-          <p class="text-xs text-[#475569] leading-relaxed">
-            本系統為自主學習與研究概念驗證（PoC）用途，所呈現之危害辨識、知識檢索與風險評估介面均不得取代專業職業安全衛生人員之現場勘查與評估，亦不構成任何法定職業安全衛生評估報告或作業安全許可。
-          </p>
-        </div>
-      </div>
-
-      <div class="pt-4 border-t border-[#E2E8F0] flex items-center justify-between">
-        <div class="flex items-center gap-2 text-xs text-[#475569]">
-          <Github class="h-4 w-4 text-[#1E293B]" aria-hidden="true" />
-          <span>GitHub Repository：</span>
-          <span v-if="!systemStore.githubRepositoryUrl" class="text-[#64748B]">
-            尚未於環境變數（VITE_GITHUB_REPOSITORY_URL）設定
-          </span>
-        </div>
-
-        <a
-          v-if="systemStore.githubRepositoryUrl"
-          :href="systemStore.githubRepositoryUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E2E8F0] text-xs font-medium text-[#0F766E] hover:bg-teal-50 transition-colors"
-        >
-          <span>前往 GitHub Repository</span>
-          <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
-        </a>
-        <button
-          v-else
-          type="button"
-          disabled
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E2E8F0] bg-slate-100 text-xs font-medium text-slate-400 cursor-not-allowed"
-        >
-          <span>尚未設定 Repository 網址</span>
-        </button>
-      </div>
-    </section>
   </div>
 </template>

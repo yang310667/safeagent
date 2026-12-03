@@ -754,7 +754,6 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="text-sm font-semibold text-[#1E293B]">{{ article.title }}</div>
-              <p class="text-xs text-[#475569] leading-relaxed line-clamp-2">{{ article.summary }}</p>
               <div class="text-[11px] text-[#64748B]">來源機關：{{ article.source.publisher }}</div>
             </div>
           </li>

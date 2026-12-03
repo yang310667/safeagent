@@ -110,14 +110,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
     <!-- Header Banner -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 flex items-start justify-between gap-6">
-      <div class="space-y-1.5">
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-5 flex items-center justify-between gap-6">
+      <div class="space-y-1">
         <div class="flex items-center gap-2.5">
-          <h2 class="text-lg font-semibold text-[#1E293B]">職災案例分析（Occupational Accident Cases）</h2>
-          <StatusBadge label="Day 2 已啟用・官方公開案例" tone="success" />
+          <h2 class="text-lg font-semibold text-[#1E293B]">職災案例分析</h2>
+          <StatusBadge label="職安署公開案例・點選主題檢視" tone="success" :show-dot="false" />
         </div>
-        <p class="text-sm text-[#64748B]">
-          收錄勞動部職業安全衛生署「職災案例宣導」公開案例之事故經過、發生原因與預防措施，作為危害辨識與防災學習參考，未增補未公開之時間或個人資訊。
+        <p class="text-xs text-[#64748B]">
+          點擊左側任一案例主題，右側即顯示事故經過、三層原因分析與官方預防對策。
         </p>
       </div>
     </section>
@@ -264,7 +264,6 @@ onBeforeUnmount(() => {
                 </span>
               </div>
               <div class="text-sm font-semibold text-[#1E293B]">{{ item.title }}</div>
-              <p class="text-xs text-[#475569] leading-relaxed">{{ item.summary }}</p>
               <div class="text-[11px] text-[#64748B]">災害媒介物：{{ item.medium }}</div>
             </button>
           </li>

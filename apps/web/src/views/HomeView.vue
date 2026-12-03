@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import {
-  AlertTriangle,
   ArrowRight,
   BookOpen,
   Bot,
@@ -12,7 +11,6 @@ import {
   FileSearch,
   Grid2x2,
   HelpCircle,
-  Info,
   Layers,
   Radar,
   Server,
@@ -93,6 +91,8 @@ const knowledgeBaseTone = computed<BadgeTone>(() =>
   systemStore.config?.knowledgeBaseEnabled ? 'success' : 'neutral',
 );
 
+const activeHomeTab = ref<'features' | 'status' | 'workflow' | 'future'>('features');
+
 const agentTone = computed<BadgeTone>(() =>
   systemStore.config?.agentEnabled ? 'success' : 'neutral',
 );
@@ -100,87 +100,118 @@ const agentTone = computed<BadgeTone>(() =>
 
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
-    <!-- Hero Section -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-7">
-      <div class="flex items-start justify-between gap-8">
-        <div class="max-w-3xl space-y-4">
-          <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-teal-50 text-[#0F766E] border border-teal-200 text-xs font-medium">
-            <span>研究概念驗證（Proof of Concept）</span>
+    <!-- Concise Hero Section -->
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6">
+      <div class="flex items-center justify-between gap-6">
+        <div class="space-y-3">
+          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200 text-[11px] font-medium">
+            <span>研究概念驗證（PoC）</span>
             <span aria-hidden="true">·</span>
-            <span>Day 7 線上展示版本（GitHub Pages + Cloudflare Workers）</span>
+            <span>AI 產業安全與風險評估助手</span>
           </div>
 
-          <div>
-            <h2 class="text-3xl font-bold tracking-tight text-[#1E293B]">SafeAgent</h2>
-            <p class="text-lg font-medium text-[#0F766E] mt-1">AI 產業安全與風險評估助手</p>
+          <div class="flex items-baseline gap-3">
+            <h2 class="text-2xl font-bold tracking-tight text-[#1E293B]">SafeAgent</h2>
+            <p class="text-sm text-[#475569]">
+              結合職業安全衛生法規檢索、5×5 風險評估與自主學習工具（僅供研究學習輔助，非正式安全許可）。
+            </p>
           </div>
 
-          <p class="text-sm text-[#475569] leading-relaxed">
-            結合人工智慧、職業安全衛生知識與風險評估方法，探索資訊技術於產業安全領域的應用。
-          </p>
-
-          <div class="flex flex-wrap items-center gap-3 pt-1">
+          <div class="flex flex-wrap items-center gap-2.5">
             <RouterLink
               to="/workspace"
-              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#0F766E] text-white text-sm font-medium hover:bg-[#0D655E] transition-colors"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#0F766E] text-white text-xs font-medium hover:bg-[#0D655E] transition-colors"
             >
               <Bot class="h-4 w-4" aria-hidden="true" />
               <span>開始 AI 風險評估</span>
-              <ArrowRight class="h-4 w-4" aria-hidden="true" />
+              <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
             </RouterLink>
 
             <RouterLink
-              to="/knowledge"
-              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white text-[#1E293B] border border-[#E2E8F0] text-sm font-medium hover:bg-slate-50 transition-colors"
+              to="/learning-log"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white text-[#1E293B] border border-[#E2E8F0] text-xs font-medium hover:bg-slate-50 transition-colors"
             >
-              <BookOpen class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-              <span>探索職安知識庫</span>
-            </RouterLink>
-
-            <RouterLink
-              to="/about"
-              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white text-[#1E293B] border border-[#E2E8F0] text-sm font-medium hover:bg-slate-50 transition-colors"
-            >
-              <Info class="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-              <span>了解專案架構</span>
+              <BookOpen class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+              <span>自主學習／教材轉檔</span>
             </RouterLink>
 
             <RouterLink
               to="/guide"
-              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white text-[#1E293B] border border-[#E2E8F0] text-sm font-medium hover:bg-slate-50 transition-colors"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white text-[#1E293B] border border-[#E2E8F0] text-xs font-medium hover:bg-slate-50 transition-colors"
             >
-              <HelpCircle class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-              <span>使用說明與範例</span>
+              <HelpCircle class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+              <span>使用範例</span>
             </RouterLink>
           </div>
         </div>
+      </div>
 
-        <!-- Research Scope Notice -->
-        <div class="w-80 shrink-0 rounded-md border border-amber-200 bg-amber-50/70 p-4 space-y-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-[#D97706]">
-            <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>研究用途與範圍聲明</span>
-          </div>
-          <p class="text-xs text-[#475569] leading-relaxed">
-            本專案定位為自主學習與研究概念驗證（PoC），僅供技術展示與學術研究參考，不得取代合格職業安全衛生人員之專業判斷或法定正式風險評估。
-          </p>
-        </div>
+      <!-- Topic Tabs -->
+      <div class="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-4 mt-5">
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeHomeTab === 'features'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeHomeTab = 'features'"
+        >
+          核心功能模組
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeHomeTab === 'status'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeHomeTab = 'status'"
+        >
+          系統連線狀態與研究定位
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeHomeTab === 'workflow'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeHomeTab = 'workflow'"
+        >
+          AI Agent 運作流程圖
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeHomeTab === 'future'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeHomeTab = 'future'"
+        >
+          未來研究構想
+        </button>
       </div>
     </section>
 
-    <!-- Motivation + Live System Status -->
-    <div class="grid grid-cols-12 gap-6">
-      <section class="col-span-7 bg-white border border-[#E2E8F0] rounded-lg p-6 flex flex-col justify-between">
-        <div>
-          <h2 class="text-base font-semibold text-[#1E293B] mb-3">專案開發動機</h2>
-          <blockquote class="border-l-4 border-[#0F766E] pl-4 py-1 text-sm text-[#334155] leading-relaxed bg-[#F8FAFC] rounded-r-md pr-4">
-            「本專案源於資訊技術與產業安全的跨領域學習構想，希望透過 AI Agent、知識檢索及風險評估方法，探索人工智慧在危害辨識、設備安全及產業防災上的應用可行性。」
-          </blockquote>
+    <!-- Tab 2: Motivation + Live System Status -->
+    <div v-show="activeHomeTab === 'status'" class="grid grid-cols-12 gap-6">
+      <section class="col-span-7 bg-white border border-[#E2E8F0] rounded-lg p-6 flex flex-col justify-between space-y-4">
+        <div class="space-y-3">
+          <h2 class="text-base font-semibold text-[#1E293B]">研究定位與開發動機</h2>
+          <p class="text-xs text-[#475569] leading-relaxed bg-[#F8FAFC] border-l-4 border-[#0F766E] p-4 rounded-r-md">
+            「結合人工智慧、職業安全衛生知識檢索與 5×5 風險評估規則，探索資訊技術於產業安全學習輔助上的應用；本系統定位為概念驗證（PoC），不得取代合格職安人員之現場評估。」
+          </p>
         </div>
-        <div class="mt-4 pt-4 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B]">
-          <span>目標應用領域：職業安全衛生學習輔助、作業危害初篩研究</span>
-          <RouterLink to="/learning-log" class="text-[#0F766E] font-medium hover:underline">
-            檢視自主學習紀錄
+        <div class="pt-3 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B]">
+          <span>支援功能：職安知識查詢、AI 初篩對話、HTML 圖表教材</span>
+          <RouterLink to="/about" class="text-[#0F766E] font-medium hover:underline">
+            完整系統架構說明
           </RouterLink>
         </div>
       </section>
@@ -240,13 +271,8 @@ const agentTone = computed<BadgeTone>(() =>
       </section>
     </div>
 
-    <!-- Core Features -->
-    <section class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-base font-semibold text-[#1E293B]">核心功能模組</h2>
-        <span class="text-xs text-[#64748B]">依據開發階段逐步建置中</span>
-      </div>
-
+    <!-- Tab 1: Core Features -->
+    <section v-show="activeHomeTab === 'features'" class="space-y-3">
       <div class="grid grid-cols-4 gap-4">
         <RouterLink
           v-for="feature in coreFeatures"
@@ -272,11 +298,13 @@ const agentTone = computed<BadgeTone>(() =>
       </div>
     </section>
 
-    <!-- Agent Workflow Architecture -->
-    <AgentWorkflowDiagram />
+    <!-- Tab 3: Agent Workflow Architecture -->
+    <div v-show="activeHomeTab === 'workflow'">
+      <AgentWorkflowDiagram />
+    </div>
 
-    <!-- Future Research Directions -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6">
+    <!-- Tab 4: Future Research Directions -->
+    <section v-show="activeHomeTab === 'future'" class="bg-white border border-[#E2E8F0] rounded-lg p-6">
       <div class="flex items-center justify-between gap-4 mb-4">
         <div class="flex items-center gap-2">
           <Compass class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />

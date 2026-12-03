@@ -24,6 +24,7 @@ import { useSystemStore } from '@/stores/system';
 
 const systemStore = useSystemStore();
 
+const activeEvalTab = ref<'criteria' | 'cases'>('criteria');
 const report = ref<EvaluationReportResponse | null>(null);
 const isLoading = ref(false);
 const runningCaseId = ref<string | null>(null);
@@ -130,31 +131,59 @@ onBeforeUnmount(() => {
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
     <!-- Header Banner -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 flex items-start justify-between gap-6">
-      <div class="space-y-1.5">
-        <div class="flex items-center gap-2.5">
-          <h2 class="text-lg font-semibold text-[#1E293B]">Agent 評估與測試（Evaluation Framework）</h2>
-          <StatusBadge
-            :label="
-              report?.hasExecutedRun
-                ? `已完成基準實測（${report.caseResults.length} 筆案例）`
-                : '基準測試集就緒・待執行實測'
-            "
-            :tone="report?.hasExecutedRun ? 'success' : 'warning'"
-          />
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+      <div class="flex items-start justify-between gap-6">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-lg font-semibold text-[#1E293B]">Agent 評估與測試</h2>
+            <StatusBadge
+              :label="
+                report?.hasExecutedRun
+                  ? `已完成基準實測（${report.caseResults.length} 筆案例）`
+                  : '基準測試集就緒'
+              "
+              :tone="report?.hasExecutedRun ? 'success' : 'warning'"
+              :show-dot="false"
+            />
+          </div>
+          <p class="text-xs text-[#64748B]">
+            檢視六大評測指標與基準案例實測結果（皆源自真實檢核紀錄）。
+          </p>
         </div>
-        <p class="text-sm text-[#64748B]">
-          針對 SafeAgent 的危害辨識完整性、法規引用正確性、來源可追溯性、風險計算、追問能力與無依據內容抑制進行基準實測與紀錄。
-        </p>
+
+        <div v-if="report?.hasExecutedRun" class="text-right text-xs text-[#475569] shrink-0 space-y-0.5">
+          <div>
+            實測模型：<span class="font-mono font-semibold text-[#0F766E]">{{ report.model }}</span>
+          </div>
+          <div class="text-[11px] text-[#64748B]">執行時間：{{ report.executedAt }}</div>
+        </div>
       </div>
 
-      <div v-if="report?.hasExecutedRun" class="text-right text-xs text-[#475569] shrink-0 space-y-1">
-        <div>
-          實測模型：<span class="font-mono font-semibold text-[#0F766E]">{{ report.model }}</span>
-        </div>
-        <div class="text-[11px] text-[#64748B]">
-          執行時間：{{ report.executedAt }}
-        </div>
+      <div v-if="report" class="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3">
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeEvalTab === 'criteria'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeEvalTab = 'criteria'"
+        >
+          1. 六大評估指標總覽
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
+          :class="
+            activeEvalTab === 'cases'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeEvalTab = 'cases'"
+        >
+          2. 基準案例實測明細（{{ report.benchmarkCases.length }} 題）
+        </button>
       </div>
     </section>
 
@@ -187,7 +216,11 @@ onBeforeUnmount(() => {
 
     <template v-else-if="report">
       <!-- 6 Evaluation Criteria Metrics -->
-      <section class="grid grid-cols-3 gap-4" data-testid="evaluation-criteria-grid">
+      <section
+        v-show="activeEvalTab === 'criteria'"
+        class="grid grid-cols-3 gap-4"
+        data-testid="evaluation-criteria-grid"
+      >
         <div
           v-for="metric in report.criteriaMetrics"
           :key="metric.key"
@@ -211,7 +244,10 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- Benchmark Case Breakdown -->
-      <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+      <section
+        v-show="activeEvalTab === 'cases'"
+        class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4"
+      >
         <div class="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
           <div>
             <h3 class="text-sm font-semibold text-[#1E293B]">

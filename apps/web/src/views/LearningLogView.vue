@@ -6,7 +6,6 @@ import {
   ArrowRight,
   BookMarked,
   Bot,
-  CalendarClock,
   CheckSquare,
   Download,
   Loader2,
@@ -15,7 +14,6 @@ import {
   Sparkles,
   Square,
   Trash2,
-  User,
 } from 'lucide-vue-next';
 import StatusBadge from '@/components/StatusBadge.vue';
 import StudyGuideSection from '@/components/StudyGuideSection.vue';
@@ -42,6 +40,8 @@ const categories: KnowledgeCategory[] = [
   '化學品安全',
   '智慧工安',
 ];
+
+const activeLearningTab = ref<'guides' | 'planner' | 'logs'>('guides');
 
 // AI Learning Planner State
 const planGoal = ref('預備 2026 年 12 月職業安全衛生管理員課程，系統性補強職安法規、高處與機械安全及 AI 風險評估應用');
@@ -175,42 +175,76 @@ function handleExportLogsMarkdown(): void {
 
 <template>
   <div class="max-w-7xl mx-auto space-y-6">
-    <!-- Developer Learning Background -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+    <!-- Slim Header & Topic Switcher -->
+    <section class="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
       <div class="flex items-center justify-between gap-4">
-        <div class="flex items-center gap-2.5">
-          <h2 class="text-lg font-semibold text-[#1E293B]">自主學習紀錄與 AI 規劃（Self-Directed Learning）</h2>
-          <StatusBadge label="持續累積中・已啟用紀錄與 AI 排程" tone="primary" />
-        </div>
-      </div>
-
-      <div class="grid grid-cols-12 gap-6 items-start">
-        <div class="col-span-8 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md p-5 space-y-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
-            <User class="h-4 w-4" aria-hidden="true" />
-            <span>開發者背景與學習規劃</span>
+        <div class="space-y-1">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-lg font-semibold text-[#1E293B]">自主學習中心</h2>
+            <StatusBadge label="主題式複習・圖表教材・心得紀錄" tone="primary" :show-dot="false" />
           </div>
-          <p class="text-sm text-[#334155] leading-relaxed">
-            專案開發者具有資訊相關科系背景，目前從事資訊系統與 APP 開發維運工作。為深化職業安全衛生專業知識並結合 AI 系統研發，已報名職業安全衛生管理員訓練課程，預計於 2026 年 12 月開始上課，並透過本頁管理自主讀書計畫與實際學習心得。
+          <p class="text-xs text-[#64748B]">
+            結合 2026/12 職業安全衛生管理員進修目標；請由下方切換學習主題，一次專注一個工具。
           </p>
         </div>
 
-        <div class="col-span-4 bg-white border border-[#E2E8F0] rounded-md p-5 space-y-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-[#1E293B]">
-            <CalendarClock class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-            <span>重要學習時程與紀錄原則</span>
-          </div>
-          <div class="text-xs text-[#475569] space-y-1.5 pt-1">
-            <div>· 職業安全衛生管理員課程：已報名（2026/12 開課）</div>
-            <div>· AI 排程僅作為待執行建議，不計入已完成紀錄</div>
-            <div>· 下方紀錄區僅保存使用者親自填寫之實際心得</div>
-          </div>
+        <div class="flex items-center gap-3 text-xs shrink-0">
+          <span class="px-2.5 py-1 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#334155]">
+            圖表教材 <strong>{{ learningStore.studyGuides.length }}</strong> 份
+          </span>
+          <span class="px-2.5 py-1 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#334155]">
+            心得筆記 <strong>{{ learningStore.logs.length }}</strong> 筆
+          </span>
         </div>
+      </div>
+
+      <!-- Topic Tabs -->
+      <div class="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3">
+        <button
+          type="button"
+          class="px-4 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeLearningTab === 'guides'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeLearningTab = 'guides'"
+        >
+          1. PDF / Word 轉圖表 HTML 教材（{{ learningStore.studyGuides.length }}）
+        </button>
+        <button
+          type="button"
+          class="px-4 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeLearningTab === 'planner'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeLearningTab = 'planner'"
+        >
+          2. AI 讀書排程規劃
+        </button>
+        <button
+          type="button"
+          class="px-4 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+          :class="
+            activeLearningTab === 'logs'
+              ? 'bg-[#0F766E] text-white'
+              : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:bg-slate-100'
+          "
+          @click="activeLearningTab = 'logs'"
+        >
+          3. 個人心得筆記本（{{ learningStore.logs.length }}）
+        </button>
       </div>
     </section>
 
     <!-- AI Learning Planner Section -->
-    <section class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-5" data-testid="ai-planner-section">
+    <section
+      v-show="activeLearningTab === 'planner'"
+      class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-5"
+      data-testid="ai-planner-section"
+    >
       <div class="flex items-center justify-between gap-4 border-b border-[#E2E8F0] pb-3">
         <div>
           <h3 class="text-sm font-semibold text-[#1E293B] flex items-center gap-2">
@@ -384,10 +418,12 @@ function handleExportLogsMarkdown(): void {
     </section>
 
     <!-- PDF / Word to Readable Memorizable HTML Study Guide -->
-    <StudyGuideSection :categories="categories" />
+    <div v-show="activeLearningTab === 'guides'">
+      <StudyGuideSection :categories="categories" />
+    </div>
 
     <!-- Add Completed Learning Log + List -->
-    <div class="grid grid-cols-12 gap-6 items-start">
+    <div v-show="activeLearningTab === 'logs'" class="grid grid-cols-12 gap-6 items-start">
       <section class="col-span-5 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
         <h3 class="text-sm font-semibold text-[#1E293B] flex items-center gap-2">
           <Plus class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
