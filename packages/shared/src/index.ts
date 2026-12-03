@@ -270,6 +270,34 @@ export interface StudyGuideDocument extends StudyGuideStructurePayload {
   htmlContent: string;
 }
 
+export interface StudyTutorContextSection {
+  title: string;
+  summary: string;
+  bulletPoints: string[];
+  keyTerms: string[];
+}
+
+export interface StudyTutorRequest {
+  message: string;
+  conversationId: string | null;
+  studyGuideContext: {
+    title: string;
+    category: KnowledgeCategory;
+    overview: string;
+    mnemonics: string[];
+    sections: StudyTutorContextSection[];
+  };
+}
+
+export interface StudyTutorResponse {
+  conversationId: string;
+  model: string;
+  reply: string;
+  memoryHook: string;
+  practiceQuestion: string;
+  disclaimer: string;
+}
+
 export interface ScenarioPreset {
   id: string;
   title: string;

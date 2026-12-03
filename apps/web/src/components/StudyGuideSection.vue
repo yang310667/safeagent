@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import StatusBadge from '@/components/StatusBadge.vue';
+import StudyTutorPanel from '@/components/StudyTutorPanel.vue';
 import { ApiClientError } from '@/services/api-client';
 import { requestAiStudyGuide } from '@/services/learning.service';
 import { useLearningStore } from '@/stores/learning';
@@ -670,6 +671,9 @@ function handleDeleteGuide(id: string): void {
           </article>
         </div>
       </div>
+
+      <!-- Dedicated Study Tutor Agent -->
+      <StudyTutorPanel :guide="selectedGuide" />
     </div>
 
     <!-- Saved Study Guides Topic Grid -->

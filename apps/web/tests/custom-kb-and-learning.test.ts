@@ -172,5 +172,39 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     // Toggle recall mask mode and expand flashcard answer
     await wrapper.get('[data-testid="toggle-recall-mask-btn"]').trigger('click');
     expect(wrapper.get('[data-testid="toggle-recall-mask-btn"]').text()).toContain('關閉遮罩');
+
+    // Study Tutor Agent panel interacts with live mocked backend
+    const systemStore = useSystemStore();
+    systemStore.config = {
+      agentEnabled: true,
+      demoEnabled: false,
+      knowledgeBaseEnabled: true,
+      version: '0.1.0',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            conversationId: 'resp_tutor_ui_1',
+            model: 'gpt-4.1-mini',
+            reply: '記住口訣：清潔機械必先停機並執行 LOTO 上鎖掛牌！',
+            memoryHook: '清檢修機械，停機上鎖再動手。',
+            practiceQuestion: '清潔輸送帶前應執行哪兩項動作？',
+            disclaimer: '僅供學習輔助。',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="study-tutor-panel"]').exists()).toBe(true);
+    await wrapper.get('[data-testid="study-tutor-input"]').setValue('第57條怎麼記？');
+    await wrapper.get('[data-testid="study-tutor-panel"] form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('LOTO 上鎖掛牌');
+    expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('速記口訣');
   });
 });

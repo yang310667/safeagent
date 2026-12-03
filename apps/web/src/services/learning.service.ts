@@ -3,6 +3,8 @@ import type {
   LearningPlanResponse,
   StudyGuideGenerateRequest,
   StudyGuideStructurePayload,
+  StudyTutorRequest,
+  StudyTutorResponse,
 } from '@safeagent/shared';
 import { apiClient, type ApiClient } from './api-client';
 
@@ -31,6 +33,19 @@ export async function requestAiStudyGuide(
   signal?: AbortSignal,
 ): Promise<AiStudyGuideApiResponse> {
   return client.request<AiStudyGuideApiResponse>('/api/learning/study-guide', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: LEARNING_PLAN_TIMEOUT_MS,
+    signal,
+  });
+}
+
+export async function requestStudyTutor(
+  payload: StudyTutorRequest,
+  client: ApiClient = apiClient,
+  signal?: AbortSignal,
+): Promise<StudyTutorResponse> {
+  return client.request<StudyTutorResponse>('/api/learning/tutor', {
     method: 'POST',
     body: payload,
     timeoutMs: LEARNING_PLAN_TIMEOUT_MS,

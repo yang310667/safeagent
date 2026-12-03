@@ -827,4 +827,61 @@ describe('SafeAgent Worker API', () => {
     expect(data.sections).toHaveLength(1);
     expect(data.flashcards).toHaveLength(1);
   });
+
+  it('POST /api/learning/tutor conducts interactive study Q&A grounded in current study guide', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'resp_tutor_1',
+          model: 'gpt-4.1-mini',
+          output_text: JSON.stringify({
+            reply: '第281條就是記得「高度2公尺以上」有墜落之虞時，一定要架施工架或使用安全帶！',
+            memoryHook: '二公尺以上防墜落，施工架或安全帶不可少。',
+            practiceQuestion: '請問第281條規定的高處防護門檻是多少公尺？',
+          }),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await app.request(
+      '/api/learning/tutor',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: '用白話解釋給我聽',
+          conversationId: null,
+          studyGuideContext: {
+            title: '高架作業防護記憶教材',
+            category: '高處作業',
+            overview: '整理高架作業 2 公尺門檻。',
+            mnemonics: ['二公尺安全帶'],
+            sections: [
+              {
+                title: '第281條',
+                summary: '2公尺以上高處防護',
+                bulletPoints: ['高度2公尺以上應架設施工架或使用安全帶'],
+                keyTerms: ['2公尺', '第281條'],
+              },
+            ],
+          },
+        }),
+      },
+      { ...defaultEnv, AGENT_ENABLED: 'true' },
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      conversationId: string;
+      reply: string;
+      memoryHook: string;
+      practiceQuestion: string;
+    };
+    expect(data.conversationId).toBe('resp_tutor_1');
+    expect(data.reply).toContain('2公尺');
+    expect(data.memoryHook).toContain('二公尺');
+    expect(data.practiceQuestion).toContain('第281條');
+  });
 });
