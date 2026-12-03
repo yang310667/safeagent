@@ -225,6 +225,51 @@ export interface LearningPlanResponse {
   disclaimer: string;
 }
 
+export type StudyMaterialSourceType = 'pdf' | 'docx' | 'markdown';
+
+export interface StudyGuideSection {
+  id: string;
+  title: string;
+  summary: string;
+  bulletPoints: string[];
+  memoryTip?: string;
+  keyTerms: string[];
+}
+
+export interface StudyFlashcard {
+  id: string;
+  question: string;
+  answer: string;
+  hint?: string;
+}
+
+export interface StudyGuideStructurePayload {
+  title: string;
+  category: KnowledgeCategory;
+  overview: string;
+  sections: StudyGuideSection[];
+  flashcards: StudyFlashcard[];
+  mnemonics: string[];
+}
+
+export interface StudyGuideGenerateRequest {
+  title: string;
+  sourceFileName: string;
+  sourceType: StudyMaterialSourceType;
+  category?: KnowledgeCategory;
+  rawText: string;
+}
+
+export interface StudyGuideDocument extends StudyGuideStructurePayload {
+  id: string;
+  sourceFileName: string;
+  sourceType: StudyMaterialSourceType;
+  generatedBy: 'local_parser' | 'ai_enhanced';
+  model?: string;
+  createdAt: string;
+  htmlContent: string;
+}
+
 export interface ScenarioPreset {
   id: string;
   title: string;

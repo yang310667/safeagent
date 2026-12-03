@@ -409,10 +409,10 @@ onBeforeUnmount(() => {
 
         <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[#0F766E] text-[#0F766E] bg-teal-50/50 hover:bg-teal-50 text-xs font-medium cursor-pointer">
           <FileUp class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{{ isParsingFile ? '檔案解析中...' : '選擇檔案 (.pdf / .md / .txt / .json)' }}</span>
+          <span>{{ isParsingFile ? '檔案解析中...' : '選擇檔案 (.pdf / .docx / .md / .txt / .json)' }}</span>
           <input
             type="file"
-            accept=".pdf,.md,.markdown,.txt,.json"
+            accept=".pdf,.docx,.md,.markdown,.txt,.json"
             data-testid="knowledge-file-input"
             class="hidden"
             @change="handleFileUpload"

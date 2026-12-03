@@ -1,6 +1,12 @@
 import { Hono } from 'hono';
-import type { ApiErrorResponse, KnowledgeCategory, LearningPlanRequest } from '@safeagent/shared';
+import type {
+  ApiErrorResponse,
+  KnowledgeCategory,
+  LearningPlanRequest,
+  StudyGuideGenerateRequest,
+} from '@safeagent/shared';
 import { generateAiLearningPlan } from '../agent/learning-planner';
+import { generateAiStudyGuide } from '../agent/study-guide-builder';
 import { AgentServiceError } from '../agent/responses-client';
 import type { WorkerEnv } from '../types/env';
 
@@ -87,6 +93,85 @@ learningRoutes.post('/learning/plan', async (c) => {
       error: {
         code: 'LEARNING_PLAN_FAILED',
         message: '產生 AI 自主學習規劃時發生錯誤',
+      },
+      requestId,
+    };
+    return c.json(errPayload, 500);
+  }
+});
+
+learningRoutes.post('/learning/study-guide', async (c) => {
+  const requestId = c.get('requestId');
+
+  let body: Partial<StudyGuideGenerateRequest>;
+  try {
+    body = await c.req.json<Partial<StudyGuideGenerateRequest>>();
+  } catch {
+    const errPayload: ApiErrorResponse = {
+      error: {
+        code: 'INVALID_JSON',
+        message: '請求內容必須為有效的 JSON 格式',
+      },
+      requestId,
+    };
+    return c.json(errPayload, 400);
+  }
+
+  if (typeof body.rawText !== 'string' || body.rawText.trim().length < 20) {
+    const errPayload: ApiErrorResponse = {
+      error: {
+        code: 'INVALID_REQUEST',
+        message: 'rawText 教材文字內容過短或為空（至少須 20 字元）',
+      },
+      requestId,
+    };
+    return c.json(errPayload, 400);
+  }
+
+  if (c.env?.AGENT_ENABLED !== 'true' || !c.env?.OPENAI_API_KEY?.trim()) {
+    const errPayload: ApiErrorResponse = {
+      error: {
+        code: 'AGENT_DISABLED',
+        message: 'Live Agent 目前未啟用或缺少 OPENAI_API_KEY，無法使用 AI 記憶教材重整',
+      },
+      requestId,
+    };
+    return c.json(errPayload, 503);
+  }
+
+  try {
+    const result = await generateAiStudyGuide({
+      apiKey: c.env.OPENAI_API_KEY.trim(),
+      model: c.env?.OPENAI_MODEL,
+      request: {
+        title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '上傳職安教材',
+        sourceFileName:
+          typeof body.sourceFileName === 'string' && body.sourceFileName.trim()
+            ? body.sourceFileName.trim()
+            : 'uploaded-material',
+        sourceType:
+          body.sourceType === 'pdf' || body.sourceType === 'docx' ? body.sourceType : 'markdown',
+        ...(typeof body.category === 'string' ? { category: body.category as KnowledgeCategory } : {}),
+        rawText: body.rawText.trim(),
+      },
+    });
+    return c.json(result, 200);
+  } catch (err) {
+    if (err instanceof AgentServiceError) {
+      const errPayload: ApiErrorResponse = {
+        error: {
+          code: err.code,
+          message: err.message,
+        },
+        requestId,
+      };
+      return c.json(errPayload, err.status as 502 | 504);
+    }
+
+    const errPayload: ApiErrorResponse = {
+      error: {
+        code: 'STUDY_GUIDE_FAILED',
+        message: '整理 HTML 記憶教材時發生錯誤',
       },
       requestId,
     };

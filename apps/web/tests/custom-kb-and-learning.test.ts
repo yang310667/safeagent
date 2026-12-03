@@ -1,10 +1,16 @@
+import { strToU8, zipSync } from 'fflate';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter } from '@/router';
 import { useKnowledgeStore } from '@/stores/knowledge';
+import { useLearningStore } from '@/stores/learning';
 import { useSystemStore } from '@/stores/system';
-import { parseMarkdownOrTextContent } from '@/utils/document-parser';
+import {
+  extractTextFromDocxBuffer,
+  parseMarkdownOrTextContent,
+} from '@/utils/document-parser';
+import { buildLocalStudyGuide } from '@/utils/study-guide-builder';
 import KnowledgeView from '@/views/KnowledgeView.vue';
 import LearningLogView from '@/views/LearningLogView.vue';
 
@@ -110,5 +116,61 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-testid="learning-log-list"]').text()).toContain('研讀高架作業勞工保護措施標準');
+  });
+
+  it('extracts text from .docx Word archive and builds interactive memorizable HTML study guide', async () => {
+    const sampleDocXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+      <w:r><w:t>職業安全衛生設施規則重點講義</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>第281條規定，高度在2公尺以上之高處作業應架設工作台或使用安全帶。</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>第57條規定，清潔、檢查機械設備時應停止運轉並執行LOTO上鎖掛牌。</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>`;
+
+    const zipped = zipSync({
+      'word/document.xml': strToU8(sampleDocXml),
+    });
+    const docxArrayBuffer = zipped.buffer.slice(
+      zipped.byteOffset,
+      zipped.byteOffset + zipped.byteLength,
+    );
+
+    const extractedText = extractTextFromDocxBuffer(docxArrayBuffer);
+    expect(extractedText).toContain('# 職業安全衛生設施規則重點講義');
+    expect(extractedText).toContain('高度在2公尺以上之高處作業');
+    expect(extractedText).toContain('LOTO上鎖掛牌');
+
+    const guide = buildLocalStudyGuide({
+      title: '職安管理員重點複習',
+      sourceFileName: 'safety-notes.docx',
+      sourceType: 'docx',
+      rawText: extractedText,
+    });
+    expect(guide.sections.length).toBeGreaterThan(0);
+    expect(guide.flashcards.length).toBeGreaterThan(0);
+    expect(guide.htmlContent).toContain('recall-token');
+    expect(guide.htmlContent).toContain('<!DOCTYPE html>');
+
+    const learningStore = useLearningStore();
+    learningStore.addStudyGuide(guide);
+
+    const wrapper = mount(LearningLogView, {
+      global: { plugins: [createAppRouter()] },
+    });
+
+    await wrapper.get('[data-testid="study-guide-card"]').trigger('click');
+    expect(wrapper.find('[data-testid="study-guide-reader"]').exists()).toBe(true);
+
+    // Toggle recall mask mode and expand flashcard answer
+    await wrapper.get('[data-testid="toggle-recall-mask-btn"]').trigger('click');
+    expect(wrapper.get('[data-testid="toggle-recall-mask-btn"]').text()).toContain('關閉遮罩');
   });
 });

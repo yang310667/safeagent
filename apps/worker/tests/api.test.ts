@@ -765,4 +765,66 @@ describe('SafeAgent Worker API', () => {
     expect(plan.weeklySchedule).toHaveLength(1);
     expect(plan.weeklySchedule[0].category).toBe('職業安全衛生法規');
   });
+
+  it('POST /api/learning/study-guide structures uploaded text into memorizable sections and flashcards', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'resp_guide_1',
+          model: 'gpt-4.1-mini',
+          output_text: JSON.stringify({
+            title: '高架作業防護記憶教材',
+            category: '高處作業',
+            overview: '整理高架作業 2 公尺安全門檻與防護具使用規定。',
+            mnemonics: ['二公尺要護欄、母索配安全帶'],
+            sections: [
+              {
+                id: 'sec-1',
+                title: '第 281 條高處防護門檻',
+                summary: '高度 2 公尺以上作業須設安全防護。',
+                bulletPoints: ['高度在 2 公尺以上處所進行作業，有墜落之虞者，應架設施工架或使用安全帶。'],
+                memoryTip: '看到高處數字先記 2 公尺與安全帶。',
+                keyTerms: ['2 公尺', '第 281 條'],
+              },
+            ],
+            flashcards: [
+              {
+                id: 'fc-1',
+                question: '幾公尺以上高處作業有墜落之虞時須設置防墜設施或安全帶？',
+                answer: '高度在 2 公尺以上處所。',
+                hint: '常見基礎門檻數字',
+              },
+            ],
+          }),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await app.request(
+      '/api/learning/study-guide',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: '高架作業講義',
+          sourceFileName: 'high-work.docx',
+          sourceType: 'docx',
+          rawText: '職業安全衛生設施規則第281條規定，高度在2公尺以上之高處作業應有防墜措施與安全帶。',
+        }),
+      },
+      { ...defaultEnv, AGENT_ENABLED: 'true' },
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      title: string;
+      sections: Array<{ title: string }>;
+      flashcards: Array<{ question: string }>;
+    };
+    expect(data.title).toBe('高架作業防護記憶教材');
+    expect(data.sections).toHaveLength(1);
+    expect(data.flashcards).toHaveLength(1);
+  });
 });

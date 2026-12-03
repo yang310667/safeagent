@@ -1,4 +1,10 @@
-import type { KnowledgeArticle, KnowledgeCategory, KnowledgeEntryType } from '@safeagent/shared';
+import { strFromU8, unzipSync } from 'fflate';
+import type {
+  KnowledgeArticle,
+  KnowledgeCategory,
+  KnowledgeEntryType,
+  StudyMaterialSourceType,
+} from '@safeagent/shared';
 
 export interface ParsedKnowledgeDraft {
   title: string;
@@ -11,7 +17,7 @@ export interface ParsedKnowledgeDraft {
 }
 
 function stripExtension(fileName: string): string {
-  return fileName.replace(/\.(pdf|md|markdown|txt|json)$/i, '').trim() || '未命名文件';
+  return fileName.replace(/\.(pdf|docx|md|markdown|txt|json)$/i, '').trim() || '未命名文件';
 }
 
 function extractKeyPointsFromText(text: string): string[] {
@@ -35,7 +41,7 @@ function extractKeyPointsFromText(text: string): string[] {
     .map((line) => line.slice(0, 180));
 }
 
-function detectSuggestedCategory(text: string): KnowledgeCategory {
+export function detectSuggestedCategory(text: string): KnowledgeCategory {
   if (/高處|高架|屋頂|安全帶|墜落/.test(text)) return '高處作業';
   if (/感電|電氣|配電|漏電|接地/.test(text)) return '電氣安全';
   if (/機械|輸送帶|捲夾|護罩|上鎖|LOTO/.test(text)) return '機械安全';
@@ -85,7 +91,7 @@ export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<str
 
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
   const pdf = await loadingTask.promise;
-  const maxPages = Math.min(pdf.numPages, 30);
+  const maxPages = Math.min(pdf.numPages, 40);
   const pageTexts: string[] = [];
 
   for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
@@ -98,6 +104,135 @@ export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<str
   }
 
   return pageTexts.join('\n\n').replace(/[ \t]+/g, ' ').trim();
+}
+
+function getLocalTagName(node: Element): string {
+  return (node.localName || node.nodeName.split(':').pop() || '').toLowerCase();
+}
+
+function readWordTextInElement(el: Element): string {
+  const walker = el.getElementsByTagName('*');
+  const chunks: string[] = [];
+  for (let i = 0; i < walker.length; i++) {
+    const child = walker[i];
+    if (!child) continue;
+    const tag = getLocalTagName(child);
+    if (tag === 't') {
+      chunks.push(child.textContent ?? '');
+    } else if (tag === 'tab') {
+      chunks.push(' ');
+    } else if (tag === 'br' || tag === 'cr') {
+      chunks.push('\n');
+    }
+  }
+  return chunks.join('').replace(/[ \t]+/g, ' ').trim();
+}
+
+export function extractTextFromDocxBuffer(buffer: ArrayBuffer): string {
+  const files = unzipSync(new Uint8Array(buffer));
+  const documentXmlBytes = files['word/document.xml'];
+  if (!documentXmlBytes) {
+    throw new Error('無效的 .docx 檔案結構（找不到 word/document.xml）');
+  }
+
+  const xmlStr = strFromU8(documentXmlBytes);
+  if (typeof DOMParser === 'undefined') {
+    return xmlStr.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+  const parserErrors = doc.getElementsByTagName('parsererror');
+  if (parserErrors.length > 0) {
+    throw new Error('無法解析 Word 文件 XML 內容，請確認檔案未損毀');
+  }
+
+  const lines: string[] = [];
+  const body = Array.from(doc.getElementsByTagName('*')).find(
+    (el) => getLocalTagName(el) === 'body',
+  );
+  const topNodes = body ? Array.from(body.children) : Array.from(doc.getElementsByTagName('*'));
+
+  for (const node of topNodes) {
+    const tag = getLocalTagName(node);
+    if (tag === 'p') {
+      const text = readWordTextInElement(node);
+      if (!text) continue;
+
+      const pStyleEl = Array.from(node.getElementsByTagName('*')).find(
+        (el) => getLocalTagName(el) === 'pstyle',
+      );
+      const styleVal = (pStyleEl?.getAttribute('w:val') || pStyleEl?.getAttribute('val') || '').toLowerCase();
+      const hasListPr = Array.from(node.getElementsByTagName('*')).some(
+        (el) => getLocalTagName(el) === 'numpr',
+      );
+
+      if (/heading1|title|標題\s*1/.test(styleVal)) {
+        lines.push(`# ${text}`);
+      } else if (/heading|標題/.test(styleVal)) {
+        lines.push(`## ${text}`);
+      } else if (hasListPr && !/^[-*•]\s*/.test(text)) {
+        lines.push(`- ${text}`);
+      } else {
+        lines.push(text);
+      }
+    } else if (tag === 'tbl') {
+      const rows = Array.from(node.children).filter((child) => getLocalTagName(child) === 'tr');
+      for (const row of rows) {
+        const cells = Array.from(row.children)
+          .filter((child) => getLocalTagName(child) === 'tc')
+          .map((cell) => readWordTextInElement(cell))
+          .filter(Boolean);
+        if (cells.length > 0) {
+          lines.push(`- ${cells.join('｜')}`);
+        }
+      }
+    }
+  }
+
+  return lines.join('\n').trim();
+}
+
+export async function extractDocumentText(file: File): Promise<{
+  text: string;
+  sourceType: StudyMaterialSourceType;
+  suggestedTitle: string;
+}> {
+  const lower = file.name.toLowerCase();
+  const suggestedTitle = stripExtension(file.name);
+
+  if (lower.endsWith('.pdf')) {
+    const buffer = await file.arrayBuffer();
+    const text = await extractTextFromPdfBuffer(buffer);
+    if (!text) {
+      throw new Error(
+        '無法從此 PDF 擷取文字（可能為純掃描影像 PDF），請改用可選取文字之 PDF、Word（.docx）或 Markdown',
+      );
+    }
+    return { text, sourceType: 'pdf', suggestedTitle };
+  }
+
+  if (lower.endsWith('.docx')) {
+    const buffer = await file.arrayBuffer();
+    const text = extractTextFromDocxBuffer(buffer);
+    if (!text) {
+      throw new Error('Word（.docx）檔案中未包含可擷取之文字內容');
+    }
+    return { text, sourceType: 'docx', suggestedTitle };
+  }
+
+  if (lower.endsWith('.doc')) {
+    throw new Error('不支援舊版二進位 .doc 格式，請在 Word 中「另存新檔」為 .docx 或 .pdf 後再上傳');
+  }
+
+  if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
+    const text = await file.text();
+    if (!text.trim()) {
+      throw new Error('上傳的文字檔案內容為空');
+    }
+    return { text: text.trim(), sourceType: 'markdown', suggestedTitle };
+  }
+
+  throw new Error('不支援的檔案格式，請選擇 .pdf、.docx（Word）、.md 或 .txt');
 }
 
 export async function parseUploadedKnowledgeFile(
@@ -122,22 +257,6 @@ export async function parseUploadedKnowledgeFile(
     return { importedArticles: valid };
   }
 
-  if (lower.endsWith('.pdf')) {
-    const buffer = await file.arrayBuffer();
-    const text = await extractTextFromPdfBuffer(buffer);
-    if (!text) {
-      throw new Error('無法從此 PDF 擷取文字（可能為純掃描影像 PDF），請改用可選取文字之 PDF 或 Markdown');
-    }
-    return { draft: parseMarkdownOrTextContent(text, file.name) };
-  }
-
-  if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
-    const text = await file.text();
-    if (!text.trim()) {
-      throw new Error('匯入的檔案內容為空');
-    }
-    return { draft: parseMarkdownOrTextContent(text, file.name) };
-  }
-
-  throw new Error('不支援的檔案格式，請選擇 .pdf、.md、.txt 或 .json');
+  const extracted = await extractDocumentText(file);
+  return { draft: parseMarkdownOrTextContent(extracted.text, file.name) };
 }

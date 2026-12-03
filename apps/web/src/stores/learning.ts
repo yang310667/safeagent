@@ -1,10 +1,15 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { LearningLogEntry, LearningPlanResponse } from '@safeagent/shared';
+import type {
+  LearningLogEntry,
+  LearningPlanResponse,
+  StudyGuideDocument,
+} from '@safeagent/shared';
 
 const LOGS_STORAGE_KEY = 'safeagent.learningLogs.v1';
 const PLAN_STORAGE_KEY = 'safeagent.learningPlan.v1';
 const CHECKS_STORAGE_KEY = 'safeagent.learningPlanChecks.v1';
+const GUIDES_STORAGE_KEY = 'safeagent.studyGuides.v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   if (typeof localStorage === 'undefined') return fallback;
@@ -31,6 +36,7 @@ export const useLearningStore = defineStore('learning', () => {
     loadJson<LearningPlanResponse | null>(PLAN_STORAGE_KEY, null),
   );
   const completedWeekLabels = ref<string[]>(loadJson<string[]>(CHECKS_STORAGE_KEY, []));
+  const studyGuides = ref<StudyGuideDocument[]>(loadJson<StudyGuideDocument[]>(GUIDES_STORAGE_KEY, []));
 
   function addLog(entry: LearningLogEntry): void {
     logs.value = [entry, ...logs.value];
@@ -40,6 +46,25 @@ export const useLearningStore = defineStore('learning', () => {
   function removeLog(id: string): void {
     logs.value = logs.value.filter((item) => item.id !== id);
     saveJson(LOGS_STORAGE_KEY, logs.value);
+  }
+
+  function addStudyGuide(guide: StudyGuideDocument): void {
+    studyGuides.value = [guide, ...studyGuides.value];
+    saveJson(GUIDES_STORAGE_KEY, studyGuides.value);
+  }
+
+  function renameStudyGuide(id: string, title: string): void {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    studyGuides.value = studyGuides.value.map((item) =>
+      item.id === id ? { ...item, title: trimmed } : item,
+    );
+    saveJson(GUIDES_STORAGE_KEY, studyGuides.value);
+  }
+
+  function removeStudyGuide(id: string): void {
+    studyGuides.value = studyGuides.value.filter((item) => item.id !== id);
+    saveJson(GUIDES_STORAGE_KEY, studyGuides.value);
   }
 
   function setLatestPlan(plan: LearningPlanResponse | null): void {
@@ -62,8 +87,12 @@ export const useLearningStore = defineStore('learning', () => {
     logs,
     latestPlan,
     completedWeekLabels,
+    studyGuides,
     addLog,
     removeLog,
+    addStudyGuide,
+    renameStudyGuide,
+    removeStudyGuide,
     setLatestPlan,
     toggleWeekDone,
   };

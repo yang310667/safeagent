@@ -18,6 +18,7 @@ import {
   User,
 } from 'lucide-vue-next';
 import StatusBadge from '@/components/StatusBadge.vue';
+import StudyGuideSection from '@/components/StudyGuideSection.vue';
 import { ApiClientError } from '@/services/api-client';
 import { requestLearningPlan } from '@/services/learning.service';
 import { useLearningStore } from '@/stores/learning';
@@ -381,6 +382,9 @@ function handleExportLogsMarkdown(): void {
         <p class="text-[11px] text-[#64748B]">{{ learningStore.latestPlan.disclaimer }}</p>
       </div>
     </section>
+
+    <!-- PDF / Word to Readable Memorizable HTML Study Guide -->
+    <StudyGuideSection :categories="categories" />
 
     <!-- Add Completed Learning Log + List -->
     <div class="grid grid-cols-12 gap-6 items-start">

@@ -14,6 +14,7 @@
   "dependencies": {
     "@safeagent/shared": "*",
     "echarts": "^6.1.0",
+    "fflate": "^0.8.3",
     "lucide-vue-next": "^0.475.0",
     "pdfjs-dist": "^6.5.438",
     "pinia": "^2.3.1",
