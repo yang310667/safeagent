@@ -7,10 +7,13 @@ import { useKnowledgeStore } from '@/stores/knowledge';
 import { useLearningStore } from '@/stores/learning';
 import { useSystemStore } from '@/stores/system';
 import {
+  buildPhase1AnalysisFromText,
+  classifyDateOrNumberInContext,
+  classifyKnowledgeText,
   extractTextFromDocxBuffer,
   parseMarkdownOrTextContent,
 } from '@/utils/document-parser';
-import { buildLocalStudyGuide } from '@/utils/study-guide-builder';
+import { buildLocalStudyGuide, renderOfflineFlowchartSvg } from '@/utils/study-guide-builder';
 import KnowledgeView from '@/views/KnowledgeView.vue';
 import LearningLogView from '@/views/LearningLogView.vue';
 
@@ -161,11 +164,14 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
       rawText: extractedText,
     });
     expect(guide.sections.length).toBeGreaterThan(0);
+    expect(guide.knowledgeUnits && guide.knowledgeUnits.length > 0).toBe(true);
     expect(guide.comparisonTables && guide.comparisonTables.length > 0).toBe(true);
     expect(guide.diagrams && guide.diagrams.length > 0).toBe(true);
     expect(guide.flashcards.length).toBeGreaterThan(0);
+    expect(renderOfflineFlowchartSvg(guide.diagrams![0].mermaidCode)).toContain('<svg');
     expect(guide.htmlContent).toContain('recall-token');
-    expect(guide.htmlContent).toContain('class="mermaid"');
+    expect(guide.htmlContent).toContain('studylab-data');
+    expect(guide.htmlContent).not.toContain('cdn.jsdelivr.net');
     expect(guide.htmlContent).toContain('class="cmp-table"');
     expect(guide.htmlContent).toContain('<!DOCTYPE html>');
 
@@ -225,5 +231,104 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('LOTO 上鎖掛牌');
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('速記口訣');
     expect(wrapper.find('[data-testid="tutor-comparison-table"]').exists()).toBe(true);
+  });
+
+  it('separates historical enactment/amendment years from substantive exam numbers and requires 3-prototype confirmation before full build', async () => {
+    // 1. 3-Tier Date Discrimination unit check
+    expect(
+      classifyDateOrNumberInContext('本法於民國 63 年制定公布，民國 102 年修正。', '民國 63 年'),
+    ).toBe('historical_background_date');
+    expect(
+      classifyDateOrNumberInContext('部分新增條文自民國 116 年 1 月 1 日施行。', '民國 116 年 1 月 1 日'),
+    ).toBe('legal_applicability_date');
+    expect(
+      classifyDateOrNumberInContext('第 37 條死亡災害雇主應於 8 小時內通報勞動檢查機構。', '8 小時'),
+    ).toBe('substantive_exam_number');
+
+    // 2. Knowledge classification separates BACKGROUND/METADATA from CORE_CONCEPT/EXCEPTION
+    expect(classifyKnowledgeText('歷史沿革：本法於民國63年制定，歷次修法後更名。').category).toBe(
+      'BACKGROUND',
+    );
+    expect(
+      classifyKnowledgeText('第 2 條定義比較：工作者與勞工之範圍有何不同？').category,
+    ).toBe('COMPARISON');
+
+    // 3. Build Phase 1 Analysis with real structural sample
+    const rawSample = `[PDF 第 1 頁]
+# 第一章 職業安全衛生法歷史沿革與公布日期
+本法最初於民國 63 年制定公布，最近於民國 114 年修正發布。
+
+[PDF 第 2 頁]
+# 第二章 工作者與勞工定義比較
+第 2 條定義比較：工作者包含勞工、自營作業者及其他受工作場所負責人指揮監督從事勞動之人員，與單純受僱領薪之勞工不同。
+
+[PDF 第 3 頁]
+# 第三章 災害通報時限與高處防護例外
+第 37 條規定發生死亡災害應於 8 小時內通報勞動檢查機構。
+高度在 2 公尺以上處所作業應設護欄或安全帶，但已設置安全網等防護措施者除外。
+
+[PDF 第 4 頁]
+[警告：本頁未擷取到可讀文字，疑似掃描圖片頁，請人工複查原檔第 4 頁]`;
+
+    const analysis = buildPhase1AnalysisFromText({
+      fileName: 'osh-law-sample.pdf',
+      sourceType: 'pdf',
+      totalPages: 4,
+      readablePagesCount: 3,
+      unreadableOrScannedPages: [4],
+      rawTextWithPageMarkers: rawSample,
+    });
+
+    expect(analysis.unreadableOrScannedPages).toEqual([4]);
+    expect(analysis.substantiveNumbersFound).toContain('8 小時');
+    expect(analysis.substantiveNumbersFound).toContain('2 公尺');
+    expect(analysis.historicalBackgroundDatesFiltered.some((d) => d.includes('63 年'))).toBe(true);
+    expect(analysis.historicalBackgroundDatesFiltered.some((d) => d.includes('114 年'))).toBe(true);
+
+    // 4. Local builder extracts BACKGROUND into backgroundAndMetadata & keeps only substantive numbers
+    const guide = buildLocalStudyGuide({
+      title: '職安法規 V2 驗證',
+      sourceFileName: 'osh-law-sample.pdf',
+      sourceType: 'pdf',
+      rawText: rawSample,
+    });
+    expect(guide.backgroundAndMetadata && guide.backgroundAndMetadata.length).toBeGreaterThan(0);
+    expect(
+      guide.knowledgeUnits?.every(
+        (u) => u.category !== 'BACKGROUND' && u.category !== 'METADATA',
+      ),
+    ).toBe(true);
+    expect(guide.mandatoryNumbers?.some((n) => n.numberValue.includes('63'))).toBe(false);
+    expect(guide.mandatoryNumbers?.some((n) => n.numberValue === '8' && n.unit === '小時')).toBe(true);
+    expect(guide.qualityReport?.passed).toBe(true);
+
+    // 5. UI Flow: Interview -> 3 Prototype Units Preview -> Full Generation
+    const wrapper = mount(LearningLogView, {
+      global: { plugins: [createAppRouter()] },
+    });
+
+    const pasteToggle = wrapper.findAll('button').find((b) => b.text().includes('貼上文字啟動流程'));
+    await pasteToggle!.trigger('click');
+    await wrapper.find('input[placeholder*="教材標題"]').setValue('職安法規測試');
+    await wrapper.find('textarea[placeholder*="貼上原始講義文字"]').setValue(rawSample);
+    await wrapper.findAll('button').find((b) => b.text().includes('開始 V2 解析'))!.trigger('click');
+
+    const learningStore = useLearningStore();
+    expect(learningStore.studyGuides).toHaveLength(0);
+    expect(wrapper.find('[data-testid="studylab-phase1-panel"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="studylab-phase1-panel"]').text()).toContain('歷史背景年份');
+
+    // Step 2 -> Generate 3 Prototype Units first (must NOT save full guide yet)
+    await wrapper.get('[data-testid="studylab-generate-prototypes-btn"]').trigger('click');
+    await flushPromises();
+    expect(learningStore.studyGuides).toHaveLength(0);
+    expect(wrapper.find('[data-testid="studylab-prototype-review"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="study-knowledge-unit-card"]').length).toBeLessThanOrEqual(3);
+
+    // Confirm prototypes -> triggers Full Build
+    await wrapper.get('[data-testid="studylab-confirm-full-btn"]').trigger('click');
+    await flushPromises();
+    expect(learningStore.studyGuides).toHaveLength(1);
+    expect(wrapper.find('[data-testid="study-background-appendix"]').exists()).toBe(true);
   });
 });

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StudyKnowledgeUnit",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "category",
+    "examModule",
+    "learningPriority",
+    "coreConcept",
+    "explanation",
+    "conditions",
+    "exceptions",
+    "visualType",
+    "commonMistakes",
+    "examples",
+    "sourcePages",
+    "sourceReferences"
+  ],
+  "properties": {
+    "id": { "type": "string" },
+    "title": { "type": "string" },
+    "category": {
+      "type": "string",
+      "enum": [
+        "CORE_CONCEPT",
+        "COMPARISON",
+        "MEMORIZATION",
+        "PROCEDURE",
+        "RESPONSIBILITY",
+        "EXCEPTION",
+        "APPLICATION",
+        "BACKGROUND",
+        "METADATA"
+      ]
+    },
+    "secondaryTags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "examModule": {
+      "type": "string",
+      "enum": [
+        "A_CONCEPT",
+        "B_REGULATION",
+        "C_NUMBERS",
+        "D_CONFUSION",
+        "E_PROCEDURE_CASE",
+        "F_QUIZ",
+        "G_CRAM",
+        "H_APPENDIX"
+      ]
+    },
+    "learningPriority": { "type": "integer", "enum": [1, 2, 3] },
+    "coreConcept": { "type": "string" },
+    "explanation": { "type": "string" },
+    "definitions": { "type": "array", "items": { "type": "string" } },
+    "conditions": { "type": "array", "items": { "type": "string" } },
+    "exceptions": { "type": "array", "items": { "type": "string" } },
+    "visualType": {
+      "type": "string",
+      "enum": [
+        "definition_table",
+        "nested_diagram",
+        "tree_diagram",
+        "comparison_table",
+        "responsibility_matrix",
+        "condition_table",
+        "flowchart",
+        "decision_tree",
+        "cause_effect",
+        "number_table",
+        "case_study",
+        "mistake_contrast",
+        "flashcard",
+        "timeline"
+      ]
+    },
+    "visualData": { "type": "object" },
+    "commonMistakes": { "type": "array", "items": { "type": "string" } },
+    "examples": { "type": "array", "items": { "type": "string" } },
+    "memoryTip": { "type": "string" },
+    "quiz": { "type": "array", "items": { "type": "object" } },
+    "sourcePages": { "type": "array", "items": { "type": "integer" } },
+    "sourceReferences": { "type": "array", "items": { "type": "string" } },
+    "metadata": { "type": "object" }
+  }
+}

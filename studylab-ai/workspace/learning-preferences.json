@@ -1,0 +1,21 @@
+{
+  "purpose": "證照考試準備",
+  "certificationName": "職業安全衛生管理員（乙級技術士）",
+  "examType": "學術科測驗",
+  "learnerLevel": "正在準備考試",
+  "depth": "完整考試版",
+  "presentations": ["定義比較表", "差異比較表", "決策樹", "權責矩陣", "數字必背表", "正誤對照", "情境案例", "翻面記憶卡", "模擬測驗"],
+  "includeFlashcardsAndQuiz": true,
+  "allowExternalSupplement": false,
+  "preserveHistoricalEvolution": false,
+  "websiteFeatures": {
+    "darkMode": true,
+    "keywordSearch": true,
+    "progressTracking": true,
+    "favorites": true,
+    "wrongAnswerNotebook": true,
+    "randomQuiz": true,
+    "printFriendly": true,
+    "pageCitations": true
+  }
+}

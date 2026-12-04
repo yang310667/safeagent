@@ -155,6 +155,11 @@ learningRoutes.post('/learning/study-guide', async (c) => {
           body.sourceType === 'pdf' || body.sourceType === 'docx' ? body.sourceType : 'markdown',
         ...(typeof body.category === 'string' ? { category: body.category as KnowledgeCategory } : {}),
         ...(body.model === 'gpt-4.1-mini' || body.model === 'gpt-4.1' ? { model: body.model } : {}),
+        ...(body.stage === 'prototypes' || body.stage === 'full' ? { stage: body.stage } : {}),
+        ...(body.preferences ? { preferences: body.preferences } : {}),
+        ...(Array.isArray(body.unreadablePages)
+          ? { unreadablePages: body.unreadablePages.filter((n): n is number => typeof n === 'number') }
+          : {}),
         rawText: body.rawText.trim(),
       },
     });

@@ -259,15 +259,224 @@ export interface StudyVisualDiagram {
   mermaidCode: string;
 }
 
+export type KnowledgeUnitCategory =
+  | 'CORE_CONCEPT'
+  | 'COMPARISON'
+  | 'MEMORIZATION'
+  | 'PROCEDURE'
+  | 'RESPONSIBILITY'
+  | 'EXCEPTION'
+  | 'APPLICATION'
+  | 'BACKGROUND'
+  | 'METADATA';
+
+export type KnowledgeVisualType =
+  | 'definition_table'
+  | 'nested_diagram'
+  | 'tree_diagram'
+  | 'comparison_table'
+  | 'responsibility_matrix'
+  | 'condition_table'
+  | 'flowchart'
+  | 'decision_tree'
+  | 'cause_effect'
+  | 'number_table'
+  | 'case_study'
+  | 'mistake_contrast'
+  | 'flashcard'
+  | 'timeline';
+
+export type DateInfoClassification =
+  | 'substantive_exam_number'
+  | 'legal_applicability_date'
+  | 'historical_background_date';
+
+export type ExamModuleCode =
+  | 'A_CONCEPT'
+  | 'B_REGULATION'
+  | 'C_NUMBERS'
+  | 'D_CONFUSION'
+  | 'E_PROCEDURE_CASE'
+  | 'F_QUIZ'
+  | 'G_CRAM'
+  | 'H_APPENDIX';
+
+export type StudyPurposeOption =
+  | '證照考試準備'
+  | '學校課程複習'
+  | '工作專業知識'
+  | '初學者入門'
+  | '考前快速複習'
+  | '其他自訂目標';
+
+export type StudyDepthOption = '精簡版' | '標準版' | '詳細版' | '完整考試版';
+
+export type StudyPresentationOption =
+  | '定義比較表'
+  | '差異比較表'
+  | '流程圖'
+  | '決策樹'
+  | '權責矩陣'
+  | '巢狀圖／樹狀圖'
+  | '數字必背表'
+  | '正誤對照'
+  | '情境案例'
+  | '翻面記憶卡'
+  | '模擬測驗';
+
+export type LearnerLevelOption =
+  | '完全沒有基礎'
+  | '具備基礎觀念'
+  | '已經上過相關課程'
+  | '正在準備考試'
+  | '具備實務工作經驗';
+
+export interface StudyWebsiteFeatureFlags {
+  darkMode: boolean;
+  keywordSearch: boolean;
+  progressTracking: boolean;
+  favorites: boolean;
+  wrongAnswerNotebook: boolean;
+  randomQuiz: boolean;
+  printFriendly: boolean;
+  pageCitations: boolean;
+}
+
+export interface StudyLabPreferences {
+  purpose: StudyPurposeOption;
+  certificationName: string;
+  examType: string;
+  learnerLevel: LearnerLevelOption;
+  depth: StudyDepthOption;
+  presentations: StudyPresentationOption[];
+  includeFlashcardsAndQuiz: boolean;
+  allowExternalSupplement: boolean;
+  preserveHistoricalEvolution: boolean;
+  websiteFeatures: StudyWebsiteFeatureFlags;
+}
+
+export interface StudyLabPhase1Analysis {
+  fileName: string;
+  sourceType: StudyMaterialSourceType;
+  totalPages: number;
+  readablePagesCount: number;
+  unreadableOrScannedPages: number[];
+  detectedCategory: KnowledgeCategory;
+  detectedTopics: string[];
+  categoryBreakdown: Partial<Record<KnowledgeUnitCategory, number>>;
+  substantiveNumbersFound: string[];
+  legalApplicabilityDatesFound: string[];
+  historicalBackgroundDatesFiltered: string[];
+  tableCandidates: string[];
+  diagramCandidates: string[];
+  quizCandidates: string[];
+  rawTextWithPageMarkers: string;
+}
+
+export interface StudyMandatoryNumberRow {
+  numberValue: string;
+  unit: string;
+  context: string;
+  regulationOrCondition: string;
+  exceptionNote?: string;
+  pdfPage: string;
+}
+
+export interface StudyQuizQuestion {
+  id: string;
+  questionType: 'single_choice' | 'true_false' | 'scenario';
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  wrongOptionNotes: string;
+  difficulty: '基礎' | '中等' | '進階';
+  category: string;
+  pdfPage: string;
+}
+
+export interface StudyKnowledgeVisualData {
+  caption?: string;
+  mermaidCode?: string;
+  table?: {
+    title: string;
+    headers: string[];
+    rows: string[][];
+    takeaway?: string;
+  };
+  contrastPairs?: Array<{
+    myth: string;
+    fact: string;
+  }>;
+}
+
+export interface StudyKnowledgeUnit {
+  id: string;
+  title: string;
+  category: KnowledgeUnitCategory;
+  secondaryTags?: KnowledgeUnitCategory[];
+  examModule: ExamModuleCode;
+  learningPriority: 1 | 2 | 3;
+  coreConcept: string;
+  explanation: string;
+  definitions?: string[];
+  conditions: string[];
+  exceptions: string[];
+  visualType: KnowledgeVisualType;
+  visualData?: StudyKnowledgeVisualData;
+  commonMistakes: string[];
+  examples: string[];
+  memoryTip?: string;
+  quiz?: StudyQuizQuestion[];
+  sourcePages: number[];
+  sourceReferences: string[];
+  metadata?: {
+    effectiveDateNotice?: string;
+    lawVersion?: string;
+    backgroundNotes?: string[];
+  };
+}
+
+export interface StudyBackgroundMetadataItem {
+  id: string;
+  title: string;
+  classification: 'BACKGROUND' | 'METADATA';
+  dateType: DateInfoClassification;
+  content: string;
+  sourcePages: number[];
+}
+
+export interface StudyQualityCheckItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface StudyQualityReport {
+  passed: boolean;
+  checkedAt: string;
+  checks: StudyQualityCheckItem[];
+}
+
 export interface StudyGuideStructurePayload {
   title: string;
   category: KnowledgeCategory;
   overview: string;
+  generationStage?: 'prototypes' | 'full';
+  knowledgeUnits?: StudyKnowledgeUnit[];
   comparisonTables?: StudyComparisonTable[];
   diagrams?: StudyVisualDiagram[];
+  mandatoryNumbers?: StudyMandatoryNumberRow[];
+  quizQuestions?: StudyQuizQuestion[];
+  backgroundAndMetadata?: StudyBackgroundMetadataItem[];
+  qualityReport?: StudyQualityReport;
   sections: StudyGuideSection[];
   flashcards: StudyFlashcard[];
   mnemonics: string[];
+  lawVersionNotice?: string;
+  unreadablePages?: number[];
+  preferences?: StudyLabPreferences;
 }
 
 export type StudyGuideModelChoice = 'gpt-4.1-mini' | 'gpt-4.1';
@@ -279,6 +488,9 @@ export interface StudyGuideGenerateRequest {
   category?: KnowledgeCategory;
   rawText: string;
   model?: StudyGuideModelChoice;
+  stage?: 'prototypes' | 'full';
+  preferences?: StudyLabPreferences;
+  unreadablePages?: number[];
 }
 
 export interface StudyGuideDocument extends StudyGuideStructurePayload {

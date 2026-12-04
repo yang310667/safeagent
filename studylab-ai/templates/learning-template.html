@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{TITLE}}｜StudyLab AI V2 互動學習網站</title>
+  <style>
+    :root { --bg:#f8fafc; --surface:#ffffff; --ink:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#0f766e; }
+    body.dark { --bg:#0f172a; --surface:#1e293b; --ink:#f1f5f9; --muted:#94a3b8; --border:#334155; --accent:#2dd4bf; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--ink); }
+    .layout { display:grid; grid-template-columns:260px 1fr; min-height:100vh; }
+    aside { background:var(--surface); border-right:1px solid var(--border); padding:20px; }
+    main { padding:24px; max-width:960px; margin:0 auto; width:100%; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:16px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <strong>StudyLab AI V2</strong>
+      <div id="nav-root"></div>
+    </aside>
+    <main id="content-root"></main>
+  </div>
+  <script type="application/json" id="studylab-data">{{STUDY_DATA_JSON}}</script>
+  <script>
+    (function () {
+      var data = JSON.parse(document.getElementById('studylab-data').textContent || '{}');
+      var root = document.getElementById('content-root');
+      root.innerHTML = '<div class="card"><h1>' + (data.title || 'StudyLab V2') + '</h1><p>' + (data.overview || '') + '</p></div>';
+    })();
+  </script>
+</body>
+</html>

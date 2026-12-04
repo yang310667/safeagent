@@ -1,8 +1,12 @@
 import { strFromU8, unzipSync } from 'fflate';
 import type {
+  DateInfoClassification,
   KnowledgeArticle,
   KnowledgeCategory,
   KnowledgeEntryType,
+  KnowledgeUnitCategory,
+  KnowledgeVisualType,
+  StudyLabPhase1Analysis,
   StudyMaterialSourceType,
 } from '@safeagent/shared';
 
@@ -319,4 +323,310 @@ export async function parseUploadedKnowledgeFile(
 
   const extracted = await extractDocumentText(file);
   return { draft: parseMarkdownOrTextContent(extracted.text, file.name) };
+}
+
+const STUDYLAB_HEADING_REGEX =
+  /^(?:#{1,3}\s+.+|第\s*[一二三四五六七八九十\d]+\s*[篇編章節條單元].*|【[^】]{2,40}】|[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]+、.+)$/;
+
+const SUBSTANTIVE_NUMBER_CANDIDATE_REGEX =
+  /(?:\d+(?:\.\d+)?\s*(?:hr|小時)\s*\/\s*\d+\s*年|每\s*\d+\s*年|滿\s*\d+\s*年|保存\s*\d+\s*年|\d+(?:\.\d+)?\s*(?:公尺|公分|毫米|小時|分鐘|秒|天|歲|%|％|ppm|dB|分貝|伏特|V|度|℃|公斤|kg|人|萬元|元)|(?<!月\s*)\d+\s*日)/g;
+
+const CALENDAR_DATE_YEAR_REGEX =
+  /(?:(?:民國\s*)?\d{2,3}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?)?|(?:19|20)\d{2}\s*[-/.年](?:\s*\d{1,2}\s*[-/.月](?:\s*\d{1,2}\s*日?)?)?)/g;
+
+const HISTORICAL_CONTEXT_REGEX =
+  /(?:制定|最初|沿革|修法歷程|歷次修正|修正發布|修正公布|總統公布|首次公布|改名為|更名為|改制|出版年|發行日期|編印|修正日期|更新日期|資料來源)/;
+
+const LEGAL_APPLICABILITY_CONTEXT_REGEX =
+  /(?:尚未生效|尚未施行|自\s*(?:民國\s*)?\d{2,4}\s*年.*施行|施行日|新舊法|考試指定版本|指定版本|適用年度|過渡期)/;
+
+/**
+ * Classifies numbers/dates into StudyLab V2's three categories so historical enactment/amendment
+ * dates never pollute exam memorization tables.
+ */
+export function classifyDateOrNumberInContext(
+  sentence: string,
+  token: string,
+): DateInfoClassification {
+  const clean = sentence.trim();
+  if (/(?:hr|小時)\s*\/\s*\d+\s*年|^(?:每|滿|保存)\s*\d+\s*年/.test(token.trim())) {
+    return 'substantive_exam_number';
+  }
+  if (/\d{1,2}\s*月\s*\d{1,2}\s*日/.test(token)) {
+    return LEGAL_APPLICABILITY_CONTEXT_REGEX.test(clean)
+      ? 'legal_applicability_date'
+      : 'historical_background_date';
+  }
+  const isCalendarYear = CALENDAR_DATE_YEAR_REGEX.test(token);
+  CALENDAR_DATE_YEAR_REGEX.lastIndex = 0;
+
+  if (LEGAL_APPLICABILITY_CONTEXT_REGEX.test(clean) && (isCalendarYear || /施行|生效|年度|版本/.test(clean))) {
+    return 'legal_applicability_date';
+  }
+
+  if (HISTORICAL_CONTEXT_REGEX.test(clean) || isCalendarYear) {
+    return 'historical_background_date';
+  }
+
+  return 'substantive_exam_number';
+}
+
+export function classifyKnowledgeText(text: string): {
+  category: KnowledgeUnitCategory;
+  secondaryTags: KnowledgeUnitCategory[];
+  visualType: KnowledgeVisualType;
+} {
+  const normalized = text.trim();
+  const tags: KnowledgeUnitCategory[] = [];
+
+  const isMetadata =
+    /^(?:法規名稱|最近修正|發布日期|資料來源|法規代號|檔案資訊|編印|頁數|目次|目錄)\s*[:：]?/i.test(
+      normalized,
+    ) || /全國法規資料庫|pcode=|updatedAt/i.test(normalized);
+  if (isMetadata) tags.push('METADATA');
+
+  const isHistory =
+    /(?:歷史沿革|沿革|制定經過|立法沿革|最初制定|歷次修法|改名為|前身為|年代)/.test(normalized) ||
+    (/(?:民國\s*\d{2,3}\s*年|(?:19|20)\d{2}\s*年)/.test(normalized) &&
+      /(?:制定|公布|修正|沿革)/.test(normalized) &&
+      !/通報|在職|公尺|ppm|護欄|安全帶|雇主應|不得/.test(normalized));
+  if (isHistory) tags.push('BACKGROUND');
+
+  if (/(?:比較|差異|區別|不同|有何區分|相較|正誤|容易混淆|誤以為)/.test(normalized)) {
+    tags.push('COMPARISON');
+  }
+  if (/(?:例外|但書|除.*外|不適用|得免|免設|免予|除外)/.test(normalized)) {
+    tags.push('EXCEPTION');
+  }
+  if (/(?:步驟|流程|程序|通報|應先|依序|判斷|檢視前|停機.*上鎖|申請.*許可)/.test(normalized)) {
+    tags.push('PROCEDURE');
+  }
+  if (/(?:雇主|勞工|承攬人|原事業單位|管理員|業務主管|工作場所負責人).*(?:應|義務|責任|罰鍰|負擔)/.test(normalized)) {
+    tags.push('RESPONSIBILITY');
+  }
+  if (SUBSTANTIVE_NUMBER_CANDIDATE_REGEX.test(normalized)) {
+    SUBSTANTIVE_NUMBER_CANDIDATE_REGEX.lastIndex = 0;
+    tags.push('MEMORIZATION');
+  }
+  if (/(?:案例|實務|現場|情境|事故|維修作業|施工架|作業時)/.test(normalized)) {
+    tags.push('APPLICATION');
+  }
+  if (/(?:名詞定義|定義|所稱|架構|原則|分類|包含|母法|宗旨|定義為)/.test(normalized)) {
+    tags.push('CORE_CONCEPT');
+  }
+
+  if (tags.length === 0) {
+    tags.push('CORE_CONCEPT');
+  }
+
+  const primary = tags[0];
+  const secondary = tags.slice(1, 4);
+
+  let visualType: KnowledgeVisualType = 'definition_table';
+  switch (primary) {
+    case 'COMPARISON':
+      visualType = /(?:定義|名詞|工作者|勞工)/.test(normalized)
+        ? 'definition_table'
+        : 'comparison_table';
+      break;
+    case 'EXCEPTION':
+      visualType = 'condition_table';
+      break;
+    case 'PROCEDURE':
+      visualType = /(?:若|以上|未滿|是否|條件)/.test(normalized) ? 'decision_tree' : 'flowchart';
+      break;
+    case 'RESPONSIBILITY':
+      visualType = 'responsibility_matrix';
+      break;
+    case 'MEMORIZATION':
+      visualType = 'number_table';
+      break;
+    case 'APPLICATION':
+      visualType = 'case_study';
+      break;
+    case 'BACKGROUND':
+      visualType = 'timeline';
+      break;
+    case 'METADATA':
+      visualType = 'definition_table';
+      break;
+    default:
+      visualType = /(?:包含|屬於|分成|階層|組織)/.test(normalized) ? 'tree_diagram' : 'definition_table';
+  }
+
+  return { category: primary, secondaryTags: secondary, visualType };
+}
+
+export function buildPhase1AnalysisFromText(params: {
+  fileName: string;
+  sourceType: StudyMaterialSourceType;
+  totalPages: number;
+  readablePagesCount: number;
+  unreadableOrScannedPages: number[];
+  rawTextWithPageMarkers: string;
+}): StudyLabPhase1Analysis {
+  const lines = params.rawTextWithPageMarkers
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^\[PDF 第 \d+ 頁\]$/.test(line));
+
+  const categoryBreakdown: Partial<Record<KnowledgeUnitCategory, number>> = {};
+  const substantiveSet = new Set<string>();
+  const applicabilitySet = new Set<string>();
+  const historicalSet = new Set<string>();
+
+  for (const line of lines) {
+    if (line.length < 4 || /^\[警告：/.test(line)) continue;
+    const { category } = classifyKnowledgeText(line);
+    categoryBreakdown[category] = (categoryBreakdown[category] ?? 0) + 1;
+
+    const strippedCal = line.replace(/\d{1,2}\s*月\s*\d{1,2}\s*日/g, '');
+    const numMatches = strippedCal.match(SUBSTANTIVE_NUMBER_CANDIDATE_REGEX) ?? [];
+    for (const token of numMatches) {
+      const cls = classifyDateOrNumberInContext(line, token);
+      if (cls === 'substantive_exam_number') {
+        substantiveSet.add(token.trim());
+      } else if (cls === 'legal_applicability_date') {
+        applicabilitySet.add(token.trim());
+      } else {
+        historicalSet.add(token.trim());
+      }
+    }
+
+    const lineWithoutIntervals = line.replace(/(?:\d+(?:\.\d+)?\s*(?:hr|小時)\s*\/\s*|每|滿|保存)\s*\d+\s*年/g, '');
+    const dateMatches = lineWithoutIntervals.match(CALENDAR_DATE_YEAR_REGEX) ?? [];
+    for (const token of dateMatches) {
+      const cls = classifyDateOrNumberInContext(line, token);
+      if (cls === 'legal_applicability_date') {
+        applicabilitySet.add(token.trim());
+      } else {
+        historicalSet.add(token.trim());
+      }
+    }
+  }
+
+  const detectedTopics = Array.from(
+    new Set(lines.filter((line) => STUDYLAB_HEADING_REGEX.test(line) && line.length <= 72)),
+  ).slice(0, 14);
+
+  const tableCandidates: string[] = [];
+  if ((categoryBreakdown.COMPARISON ?? 0) > 0 || /第\s*\d+/.test(params.rawTextWithPageMarkers)) {
+    tableCandidates.push('易混淆名詞・角色權責・條件與例外對照表');
+  }
+  if (substantiveSet.size > 0) {
+    tableCandidates.push(`實質考點數字必背表（已過濾歷史年分，保留 ${substantiveSet.size} 項法定數值／門檻）`);
+  }
+  if ((categoryBreakdown.RESPONSIBILITY ?? 0) > 0) {
+    tableCandidates.push('雇主／勞工／承攬人／管理人員權責矩陣');
+  }
+  if (tableCandidates.length === 0) {
+    tableCandidates.push('核心概念定義比較表');
+  }
+
+  const diagramCandidates: string[] = [];
+  if ((categoryBreakdown.PROCEDURE ?? 0) > 0 || /步驟|程序|檢查|停機|上鎖|通報/.test(params.rawTextWithPageMarkers)) {
+    diagramCandidates.push('標準作業／法規判斷決策樹與流程圖');
+  }
+  if ((categoryBreakdown.CORE_CONCEPT ?? 0) > 0) {
+    diagramCandidates.push('核心概念階層與包含關係架構圖');
+  }
+
+  const quizCandidates: string[] = [
+    '易錯觀念正誤對照題（單選／是非）',
+    '實務作業條件與例外判斷情境題',
+  ];
+
+  return {
+    fileName: params.fileName,
+    sourceType: params.sourceType,
+    totalPages: params.totalPages,
+    readablePagesCount: params.readablePagesCount,
+    unreadableOrScannedPages: params.unreadableOrScannedPages,
+    detectedCategory: detectSuggestedCategory(params.rawTextWithPageMarkers),
+    detectedTopics:
+      detectedTopics.length > 0 ? detectedTopics : [stripExtension(params.fileName)],
+    categoryBreakdown,
+    substantiveNumbersFound: Array.from(substantiveSet).slice(0, 24),
+    legalApplicabilityDatesFound: Array.from(applicabilitySet).slice(0, 12),
+    historicalBackgroundDatesFiltered: Array.from(historicalSet).slice(0, 16),
+    tableCandidates,
+    diagramCandidates,
+    quizCandidates,
+    rawTextWithPageMarkers: params.rawTextWithPageMarkers,
+  };
+}
+
+export async function analyzeDocumentForStudyLab(file: File): Promise<StudyLabPhase1Analysis> {
+  const lower = file.name.toLowerCase();
+
+  if (lower.endsWith('.pdf')) {
+    const buffer = await file.arrayBuffer();
+    const [pdfjs, workerModule] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
+    pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
+
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+    const pdf = await loadingTask.promise;
+    const maxPages = Math.min(pdf.numPages, 80);
+    const unreadableOrScannedPages: number[] = [];
+    const markedPages: string[] = [];
+
+    for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+      const page = await pdf.getPage(pageNo);
+      const content = await page.getTextContent();
+      const pageLines: string[] = [];
+      let currentLine = '';
+      let lastY: number | null = null;
+
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const str = item.str;
+        const y =
+          'transform' in item && Array.isArray(item.transform)
+            ? Number(item.transform[5])
+            : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+          if (currentLine.trim()) pageLines.push(currentLine.trim());
+          currentLine = str;
+        } else {
+          currentLine += (currentLine && str && !currentLine.endsWith(' ') ? ' ' : '') + str;
+        }
+        if (y !== null) lastY = y;
+      }
+      if (currentLine.trim()) pageLines.push(currentLine.trim());
+
+      const cleanedPageText = cleanAndReflowPdfLines(pageLines);
+      if (cleanedPageText.replace(/\s+/g, '').length < 15) {
+        unreadableOrScannedPages.push(pageNo);
+        markedPages.push(
+          `[PDF 第 ${pageNo} 頁]\n[警告：本頁未擷取到可讀文字，疑似掃描圖片頁，請人工複查原檔第 ${pageNo} 頁]`,
+        );
+      } else {
+        markedPages.push(`[PDF 第 ${pageNo} 頁]\n${cleanedPageText}`);
+      }
+    }
+
+    return buildPhase1AnalysisFromText({
+      fileName: file.name,
+      sourceType: 'pdf',
+      totalPages: pdf.numPages,
+      readablePagesCount: maxPages - unreadableOrScannedPages.length,
+      unreadableOrScannedPages,
+      rawTextWithPageMarkers: markedPages.join('\n\n'),
+    });
+  }
+
+  const extracted = await extractDocumentText(file);
+  const linesCount = extracted.text.split(/\r?\n/).length;
+  const approxPages = Math.max(1, Math.ceil(linesCount / 35));
+  return buildPhase1AnalysisFromText({
+    fileName: file.name,
+    sourceType: extracted.sourceType,
+    totalPages: approxPages,
+    readablePagesCount: approxPages,
+    unreadableOrScannedPages: [],
+    rawTextWithPageMarkers: `[文件第 1 頁]\n${extracted.text}`,
+  });
 }

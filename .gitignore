@@ -33,3 +33,8 @@ yarn-debug.log*
 pnpm-debug.log*
 coverage/
 .vitest/
+
+# StudyLab AI local user PDFs & generated outputs
+studylab-ai/input/*.pdf
+studylab-ai/output/*.html
+studylab-ai/workspace/source-index.json

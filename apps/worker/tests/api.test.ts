@@ -776,6 +776,60 @@ describe('SafeAgent Worker API', () => {
             title: '高架作業防護記憶教材',
             category: '高處作業',
             overview: '整理高架作業 2 公尺安全門檻與防護具使用規定。',
+            knowledgeUnits: [
+              {
+                id: 'unit-1',
+                title: '高處防墜安全門檻與例外條件',
+                category: 'EXCEPTION',
+                secondaryTags: ['MEMORIZATION'],
+                examModule: 'B_REGULATION',
+                learningPriority: 3,
+                coreConcept: '高度 2 公尺以上高處作業有墜落之虞應設防護，但採安全網措施者除外。',
+                explanation: '先判別高度是否達 2 公尺，再確認有無護欄或替代防護網。',
+                definitions: ['高處作業：高度 2 公尺以上處所'],
+                conditions: ['高度在 2 公尺以上'],
+                exceptions: ['已設置安全網等防護措施者除外'],
+                visualType: 'decision_tree',
+                tableTitle: '',
+                tableHeaders: [],
+                tableRows: [],
+                tableTakeaway: '',
+                mermaidCode: 'flowchart TD\n  A["高度 >= 2 公尺"] --> B["設護欄或安全帶"]',
+                diagramCaption: '高處作業防護條件判定',
+                commonMistakes: ['誤以為即使設了安全網仍無例外規範差異'],
+                examples: ['高架鋼構組配作業'],
+                memoryTip: '2公尺看現場護欄與例外',
+                sourcePages: [1],
+                sourceReferences: ['high-work.docx 第 1 頁'],
+                effectiveDateNotice: '',
+              },
+              {
+                id: 'unit-bg-leak',
+                title: '勞工安全衛生法歷史沿革',
+                category: 'BACKGROUND',
+                secondaryTags: ['METADATA'],
+                examModule: 'H_APPENDIX',
+                learningPriority: 1,
+                coreConcept: '民國63年制定公布',
+                explanation: '民國 63 年制定，民國 102 年更名。',
+                definitions: [],
+                conditions: [],
+                exceptions: [],
+                visualType: 'timeline',
+                tableTitle: '',
+                tableHeaders: [],
+                tableRows: [],
+                tableTakeaway: '',
+                mermaidCode: '',
+                diagramCaption: '',
+                commonMistakes: [],
+                examples: [],
+                memoryTip: '',
+                sourcePages: [1],
+                sourceReferences: ['high-work.docx 第 1 頁'],
+                effectiveDateNotice: '',
+              },
+            ],
             comparisonTables: [
               {
                 id: 'tbl-1',
@@ -794,6 +848,39 @@ describe('SafeAgent Worker API', () => {
                 mermaidCode: 'flowchart TD\n  A["高度 >= 2 公尺"] --> B["架施工架或戴安全帶"]',
               },
             ],
+            mandatoryNumbers: [
+              {
+                numberValue: '2',
+                unit: '公尺',
+                context: '高度 2 公尺以上作業有墜落之虞應設防護',
+                regulationOrCondition: '設施規則第 281 條',
+                exceptionNote: '採安全網措施者依但書規定',
+                pdfPage: '第 1 頁',
+              },
+              {
+                numberValue: '1974',
+                unit: '年',
+                context: '1974年首次制定公布',
+                regulationOrCondition: '沿革年份測試過濾',
+                exceptionNote: '',
+                pdfPage: '第 1 頁',
+              },
+            ],
+            quizQuestions: [
+              {
+                id: 'q-1',
+                questionType: 'scenario',
+                question: '於高度 2 公尺以上作業處所若未設護欄，依設施規則第281條原則應如何處置？',
+                options: ['口頭提醒即可', '架設施工架或佩掛安全帶（採安全網除外）', '僅需簽到'],
+                correctIndex: 1,
+                explanation: '第281條規定高度 2 公尺以上須設防墜設施或安全帶。',
+                wrongOptionNotes: '不要忽略安全網例外條件',
+                difficulty: '中等',
+                category: 'EXCEPTION',
+                pdfPage: '第 1 頁',
+              },
+            ],
+            backgroundAndMetadata: [],
             mnemonics: ['二公尺要護欄、母索配安全帶'],
             sections: [
               {
@@ -813,6 +900,7 @@ describe('SafeAgent Worker API', () => {
                 hint: '常見基礎門檻數字',
               },
             ],
+            lawVersionNotice: '以上依據提供檔案整理，請對照最新法規公告確認適用版本。',
           }),
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -830,6 +918,7 @@ describe('SafeAgent Worker API', () => {
           sourceFileName: 'high-work.docx',
           sourceType: 'docx',
           model: 'gpt-4.1',
+          stage: 'prototypes',
           rawText: '職業安全衛生設施規則第281條規定，高度在2公尺以上之高處作業應有防墜措施與安全帶。',
         }),
       },
@@ -840,15 +929,29 @@ describe('SafeAgent Worker API', () => {
     const data = (await res.json()) as {
       title: string;
       model: string;
+      generationStage: string;
+      knowledgeUnits: Array<{ id: string; category: string }>;
+      backgroundAndMetadata: Array<{ title: string }>;
+      mandatoryNumbers: Array<{ numberValue: string }>;
       comparisonTables: Array<{ title: string }>;
       diagrams: Array<{ mermaidCode: string }>;
+      quizQuestions: Array<{ question: string }>;
       sections: Array<{ title: string }>;
       flashcards: Array<{ question: string }>;
     };
     expect(data.title).toBe('高架作業防護記憶教材');
     expect(data.model).toBe('gpt-4.1');
+    expect(data.generationStage).toBe('prototypes');
+    // BACKGROUND unit was cleanly moved out of knowledgeUnits into backgroundAndMetadata!
+    expect(data.knowledgeUnits).toHaveLength(1);
+    expect(data.knowledgeUnits[0].category).toBe('EXCEPTION');
+    expect(data.backgroundAndMetadata).toHaveLength(1);
+    // Historical year 1974 was filtered out of mandatoryNumbers automatically!
+    expect(data.mandatoryNumbers).toHaveLength(1);
+    expect(data.mandatoryNumbers[0].numberValue).toBe('2');
     expect(data.comparisonTables).toHaveLength(1);
     expect(data.diagrams).toHaveLength(1);
+    expect(data.quizQuestions).toHaveLength(1);
     expect(data.sections).toHaveLength(1);
     expect(data.flashcards).toHaveLength(1);
   });

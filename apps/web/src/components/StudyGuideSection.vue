@@ -1,43 +1,45 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import type {
   KnowledgeCategory,
+  LearnerLevelOption,
+  StudyDepthOption,
   StudyGuideDocument,
   StudyGuideModelChoice,
+  StudyLabPhase1Analysis,
+  StudyLabPreferences,
+  StudyPresentationOption,
+  StudyPurposeOption,
 } from '@safeagent/shared';
 import {
-  ArrowLeft,
+  AlertTriangle,
   ArrowRight,
   BookOpenCheck,
   Check,
-  ChevronDown,
-  ChevronRight,
+  CheckCircle2,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileUp,
-  GitBranch,
-  HelpCircle,
-  Lightbulb,
   Loader2,
   Pencil,
   Sparkles,
-  Table2,
   Trash2,
   X,
 } from 'lucide-vue-next';
-import MermaidDiagram from '@/components/MermaidDiagram.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
-import StudyTutorPanel from '@/components/StudyTutorPanel.vue';
+import StudyGuideReader from '@/components/StudyGuideReader.vue';
 import { ApiClientError } from '@/services/api-client';
 import { requestAiStudyGuide } from '@/services/learning.service';
 import { useLearningStore } from '@/stores/learning';
 import { useSystemStore } from '@/stores/system';
-import { extractDocumentText } from '@/utils/document-parser';
-import { buildLocalStudyGuide, renderStudyGuideHtml } from '@/utils/study-guide-builder';
+import { analyzeDocumentForStudyLab, buildPhase1AnalysisFromText } from '@/utils/document-parser';
+import {
+  buildLocalStudyGuide,
+  renderStudyGuideHtml,
+  runStudyQualityReview,
+} from '@/utils/study-guide-builder';
 
-const props = defineProps<{
+defineProps<{
   categories: KnowledgeCategory[];
 }>();
 
@@ -46,183 +48,99 @@ const systemStore = useSystemStore();
 
 const isAgentEnabled = computed(() => Boolean(systemStore.config?.agentEnabled));
 
+// StudyLab V2 Stages:
+// 'idle' -> 'interview' (Phase 1 Diagnosis + Section 9 Questions) -> 'prototype_review' (3 Representative Units Confirmation) -> Saved Library / Reader
+const workflowStage = ref<'idle' | 'interview' | 'prototype_review'>('idle');
+const phase1Analysis = ref<StudyLabPhase1Analysis | null>(null);
+const prototypeGuide = ref<StudyGuideDocument | null>(null);
+
 const customTitleInput = ref('');
 const selectedCategory = ref<KnowledgeCategory | ''>('');
 const useAiEnhancement = ref(true);
 const selectedAiModel = ref<StudyGuideModelChoice>('gpt-4.1-mini');
 const showPasteBox = ref(false);
+const showOfficialLinks = ref(false);
 const pastedTitle = ref('');
 const pastedText = ref('');
 
-const isConverting = ref(false);
+const isProcessing = ref(false);
 const statusMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
 
-// Topic Reader State
+// Section 9 Questionnaire State (defaults clean & editable, preserveHistoricalEvolution = false)
+const preferences = reactive<StudyLabPreferences>({
+  purpose: '證照考試準備',
+  certificationName: '職業安全衛生管理員',
+  examType: '學術科測驗',
+  learnerLevel: '正在準備考試',
+  depth: '完整考試版',
+  presentations: ['定義比較表', '差異比較表', '流程圖', '決策樹', '權責矩陣', '數字必背表', '正誤對照', '模擬測驗'],
+  includeFlashcardsAndQuiz: true,
+  allowExternalSupplement: false,
+  preserveHistoricalEvolution: false,
+  websiteFeatures: {
+    darkMode: true,
+    keywordSearch: true,
+    progressTracking: true,
+    favorites: true,
+    wrongAnswerNotebook: true,
+    randomQuiz: true,
+    printFriendly: true,
+    pageCitations: true,
+  },
+});
+
+const purposeOptions: StudyPurposeOption[] = [
+  '證照考試準備',
+  '學校課程複習',
+  '工作專業知識',
+  '初學者入門',
+  '考前快速複習',
+  '其他自訂目標',
+];
+
+const depthOptions: Array<{ value: StudyDepthOption; desc: string }> = [
+  { value: '精簡版', desc: '只整理核心觀念與必背條件' },
+  { value: '標準版', desc: '完整重點、比較表與圖解' },
+  { value: '詳細版', desc: '含條件、例外、實務案例與易錯提示' },
+  { value: '完整考試版', desc: '涵蓋考照必備理解架構、數字門檻與實戰測驗' },
+];
+
+const presentationOptions: StudyPresentationOption[] = [
+  '定義比較表',
+  '差異比較表',
+  '流程圖',
+  '決策樹',
+  '權責矩陣',
+  '巢狀圖／樹狀圖',
+  '數字必背表',
+  '正誤對照',
+  '情境案例',
+  '翻面記憶卡',
+  '模擬測驗',
+];
+
+const learnerLevelOptions: LearnerLevelOption[] = [
+  '完全沒有基礎',
+  '具備基礎觀念',
+  '已經上過相關課程',
+  '正在準備考試',
+  '具備實務工作經驗',
+];
+
 const selectedGuideId = ref<string | null>(null);
 const selectedGuide = computed(
   () => learningStore.studyGuides.find((g) => g.id === selectedGuideId.value) ?? null,
 );
 
-const recallMaskActive = ref(false);
-const activeReaderTab = ref<'visual' | 'sections' | 'flashcards' | 'tutor'>('visual');
-const revealedTokenKeys = ref<Record<string, boolean>>({});
-const expandedSectionIds = ref<Record<string, boolean>>({});
-const revealedFlashcardIds = ref<Record<string, boolean>>({});
-const showOfficialLinks = ref(false);
-
-// Rename State
 const editingId = ref<string | null>(null);
 const editingTitle = ref('');
 
-watch(
-  selectedGuide,
-  (guide) => {
-    if (!guide) return;
-    activeReaderTab.value = 'visual';
-    const expanded: Record<string, boolean> = {};
-    guide.sections.forEach((sec) => {
-      expanded[sec.id] = true;
-    });
-    expandedSectionIds.value = expanded;
-    revealedFlashcardIds.value = {};
-    revealedTokenKeys.value = {};
-  },
-  { immediate: true },
-);
-
-const TOKEN_SPLIT_REGEX =
-  /(第\s*\d+(?:\s*之\s*\d+)?\s*條(?:\s*之\s*\d+)?|\d+(?:\.\d+)?\s*(?:公尺|公分|毫米|日|天|小時|分鐘|秒|年|歲|%|％|ppm|dB|分貝|伏特|V|度|公斤|kg|分)|LOTO|SDS|FR|SR|PPE|上鎖掛牌|局限空間|局部排氣|防墜|漏電斷路器)/g;
-
-const TOKEN_MATCH_REGEX =
-  /^(?:第\s*\d+(?:\s*之\s*\d+)?\s*條(?:\s*之\s*\d+)?|\d+(?:\.\d+)?\s*(?:公尺|公分|毫米|日|天|小時|分鐘|秒|年|歲|%|％|ppm|dB|分貝|伏特|V|度|公斤|kg|分)|LOTO|SDS|FR|SR|PPE|上鎖掛牌|局限空間|局部排氣|防墜|漏電斷路器)$/;
-
-interface TextSegment {
-  text: string;
-  isKeyTerm: boolean;
-}
-
-function splitSegments(text: string): TextSegment[] {
-  return text
-    .split(TOKEN_SPLIT_REGEX)
-    .filter((part) => part.length > 0)
-    .map((part) => ({
-      text: part,
-      isKeyTerm: TOKEN_MATCH_REGEX.test(part),
-    }));
-}
-
-function toggleRevealToken(tokenKey: string): void {
-  if (!recallMaskActive.value) return;
-  revealedTokenKeys.value = {
-    ...revealedTokenKeys.value,
-    [tokenKey]: !revealedTokenKeys.value[tokenKey],
-  };
-}
-
-function toggleSection(id: string): void {
-  expandedSectionIds.value = {
-    ...expandedSectionIds.value,
-    [id]: !expandedSectionIds.value[id],
-  };
-}
-
-function setAllSectionsExpanded(open: boolean): void {
-  if (!selectedGuide.value) return;
-  const next: Record<string, boolean> = {};
-  selectedGuide.value.sections.forEach((sec) => {
-    next[sec.id] = open;
-  });
-  expandedSectionIds.value = next;
-}
-
-function toggleFlashcard(id: string): void {
-  revealedFlashcardIds.value = {
-    ...revealedFlashcardIds.value,
-    [id]: !revealedFlashcardIds.value[id],
-  };
-}
-
-function toggleRecallMask(): void {
-  recallMaskActive.value = !recallMaskActive.value;
-  revealedTokenKeys.value = {};
-}
-
-async function convertTextToStudyGuide(params: {
-  title: string;
-  sourceFileName: string;
-  sourceType: 'pdf' | 'docx' | 'markdown';
-  rawText: string;
-}): Promise<void> {
-  isConverting.value = true;
-  errorMessage.value = null;
-  statusMessage.value = null;
-
-  try {
-    const preferredCategory = selectedCategory.value || undefined;
-
-    if (useAiEnhancement.value && isAgentEnabled.value) {
-      try {
-        const aiResult = await requestAiStudyGuide({
-          title: params.title,
-          sourceFileName: params.sourceFileName,
-          sourceType: params.sourceType,
-          ...(preferredCategory ? { category: preferredCategory } : {}),
-          rawText: params.rawText,
-          model: selectedAiModel.value,
-        });
-        const createdAt = new Date().toISOString();
-        const guide: StudyGuideDocument = {
-          id: `guide-${Date.now()}`,
-          title: aiResult.title,
-          category: aiResult.category,
-          overview: aiResult.overview,
-          comparisonTables: aiResult.comparisonTables ?? [],
-          diagrams: aiResult.diagrams ?? [],
-          sections: aiResult.sections,
-          flashcards: aiResult.flashcards,
-          mnemonics: aiResult.mnemonics,
-          sourceFileName: params.sourceFileName,
-          sourceType: params.sourceType,
-          generatedBy: 'ai_enhanced',
-          model: aiResult.model,
-          createdAt,
-          htmlContent: renderStudyGuideHtml({
-            ...aiResult,
-            sourceFileName: params.sourceFileName,
-            sourceType: params.sourceType,
-            generatedBy: 'ai_enhanced',
-            createdAt,
-          }),
-        };
-        learningStore.addStudyGuide(guide);
-        selectedGuideId.value = guide.id;
-        statusMessage.value = `已完成 AI 圖示與表格整理（${guide.model}），建立「${guide.title}」互動 HTML 教材。`;
-        return;
-      } catch (err) {
-        if (!(err instanceof ApiClientError && (err.isNetworkError || err.isTimeout))) {
-          // If AI call failed gracefully, fall back cleanly to deterministic parser while notifying user
-          const fallbackGuide = buildLocalStudyGuide({
-            ...params,
-            ...(preferredCategory ? { category: preferredCategory } : {}),
-          });
-          learningStore.addStudyGuide(fallbackGuide);
-          selectedGuideId.value = fallbackGuide.id;
-          statusMessage.value = `AI 重整失敗，已自動以本機解析器轉換「${fallbackGuide.title}」互動 HTML 教材。`;
-          return;
-        }
-      }
-    }
-
-    const localGuide = buildLocalStudyGuide({
-      ...params,
-      ...(preferredCategory ? { category: preferredCategory } : {}),
-    });
-    learningStore.addStudyGuide(localGuide);
-    selectedGuideId.value = localGuide.id;
-    statusMessage.value = `已完成轉檔並建立「${localGuide.title}」互動 HTML 教材（共 ${localGuide.sections.length} 章節、${localGuide.flashcards.length} 題閃卡）。`;
-  } finally {
-    isConverting.value = false;
+function togglePresentation(option: StudyPresentationOption): void {
+  if (preferences.presentations.includes(option)) {
+    preferences.presentations = preferences.presentations.filter((item) => item !== option);
+  } else {
+    preferences.presentations = [...preferences.presentations, option];
   }
 }
 
@@ -233,59 +151,170 @@ async function handleFileUpload(event: Event): Promise<void> {
 
   errorMessage.value = null;
   statusMessage.value = null;
-  isConverting.value = true;
+  isProcessing.value = true;
 
   try {
-    const extracted = await extractDocumentText(file);
-    const title = customTitleInput.value.trim() || extracted.suggestedTitle;
-    await convertTextToStudyGuide({
-      title,
-      sourceFileName: file.name,
-      sourceType: extracted.sourceType,
-      rawText: extracted.text,
-    });
-    customTitleInput.value = '';
+    const analysis = await analyzeDocumentForStudyLab(file);
+    phase1Analysis.value = analysis;
+    if (!customTitleInput.value.trim()) {
+      customTitleInput.value = analysis.fileName.replace(/\.(pdf|docx|md|markdown|txt)$/i, '');
+    }
+    if (!selectedCategory.value) {
+      selectedCategory.value = analysis.detectedCategory;
+    }
+    selectedGuideId.value = null;
+    prototypeGuide.value = null;
+    workflowStage.value = 'interview';
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '解析檔案時發生錯誤';
-    isConverting.value = false;
+    errorMessage.value = err instanceof Error ? err.message : 'PDF 逐頁解析失敗';
   } finally {
+    isProcessing.value = false;
     input.value = '';
   }
 }
 
-async function handleConvertPastedText(): Promise<void> {
+function handleStartPastedAnalysis(): void {
   if (!pastedText.value.trim()) {
-    errorMessage.value = '請貼上教材或講義文字內容後再進行轉換。';
+    errorMessage.value = '請先貼上教材文字內容。';
     return;
   }
-  await convertTextToStudyGuide({
-    title: pastedTitle.value.trim() || customTitleInput.value.trim() || '貼上講義記憶教材',
-    sourceFileName: 'pasted-notes.md',
+  errorMessage.value = null;
+  const title = pastedTitle.value.trim() || customTitleInput.value.trim() || '貼上講義教材';
+  phase1Analysis.value = buildPhase1AnalysisFromText({
+    fileName: `${title}.md`,
     sourceType: 'markdown',
-    rawText: pastedText.value,
+    totalPages: 1,
+    readablePagesCount: 1,
+    unreadableOrScannedPages: [],
+    rawTextWithPageMarkers: pastedText.value.trim(),
   });
-  pastedTitle.value = '';
+  customTitleInput.value = title;
+  selectedCategory.value = phase1Analysis.value.detectedCategory;
   pastedText.value = '';
+  pastedTitle.value = '';
   showPasteBox.value = false;
+  selectedGuideId.value = null;
+  prototypeGuide.value = null;
+  workflowStage.value = 'interview';
+}
+
+function resetWizard(): void {
+  phase1Analysis.value = null;
+  prototypeGuide.value = null;
+  workflowStage.value = 'idle';
+  errorMessage.value = null;
+}
+
+async function runGenerationStage(stage: 'prototypes' | 'full'): Promise<void> {
+  if (!phase1Analysis.value) return;
+
+  isProcessing.value = true;
+  errorMessage.value = null;
+  statusMessage.value = null;
+
+  const analysis = phase1Analysis.value;
+  const title = customTitleInput.value.trim() || analysis.fileName;
+  const preferredCategory = selectedCategory.value || analysis.detectedCategory;
+  const snapshotPrefs: StudyLabPreferences = JSON.parse(JSON.stringify(preferences));
+
+  try {
+    let generated: StudyGuideDocument | null = null;
+
+    if (useAiEnhancement.value && isAgentEnabled.value) {
+      try {
+        const aiResult = await requestAiStudyGuide({
+          title,
+          sourceFileName: analysis.fileName,
+          sourceType: analysis.sourceType,
+          category: preferredCategory,
+          rawText: analysis.rawTextWithPageMarkers,
+          model: selectedAiModel.value,
+          stage,
+          preferences: snapshotPrefs,
+          unreadablePages: analysis.unreadableOrScannedPages,
+        });
+        const createdAt = new Date().toISOString();
+        const qualityReport = aiResult.qualityReport ?? runStudyQualityReview(aiResult);
+        generated = {
+          id: `guide-${Date.now()}`,
+          title: aiResult.title,
+          category: aiResult.category,
+          overview: aiResult.overview,
+          generationStage: stage,
+          knowledgeUnits: aiResult.knowledgeUnits ?? [],
+          comparisonTables: aiResult.comparisonTables ?? [],
+          diagrams: aiResult.diagrams ?? [],
+          mandatoryNumbers: aiResult.mandatoryNumbers ?? [],
+          quizQuestions: aiResult.quizQuestions ?? [],
+          backgroundAndMetadata: aiResult.backgroundAndMetadata ?? [],
+          qualityReport,
+          sections: aiResult.sections,
+          flashcards: aiResult.flashcards,
+          mnemonics: aiResult.mnemonics,
+          lawVersionNotice: aiResult.lawVersionNotice,
+          unreadablePages: analysis.unreadableOrScannedPages,
+          preferences: snapshotPrefs,
+          sourceFileName: analysis.fileName,
+          sourceType: analysis.sourceType,
+          generatedBy: 'ai_enhanced',
+          model: aiResult.model,
+          createdAt,
+          htmlContent: renderStudyGuideHtml({
+            ...aiResult,
+            qualityReport,
+            unreadablePages: analysis.unreadableOrScannedPages,
+            preferences: snapshotPrefs,
+            sourceFileName: analysis.fileName,
+            sourceType: analysis.sourceType,
+            generatedBy: 'ai_enhanced',
+            createdAt,
+          }),
+        };
+      } catch (err) {
+        if (err instanceof ApiClientError && (err.isNetworkError || err.isTimeout)) {
+          // fall through cleanly to deterministic V2 parser
+        }
+      }
+    }
+
+    if (!generated) {
+      generated = buildLocalStudyGuide({
+        title,
+        sourceFileName: analysis.fileName,
+        sourceType: analysis.sourceType,
+        category: preferredCategory,
+        rawText: analysis.rawTextWithPageMarkers,
+        stage,
+        preferences: snapshotPrefs,
+        unreadablePages: analysis.unreadableOrScannedPages,
+      });
+    }
+
+    if (stage === 'prototypes') {
+      prototypeGuide.value = generated;
+      workflowStage.value = 'prototype_review';
+    } else {
+      learningStore.addStudyGuide(generated);
+      selectedGuideId.value = generated.id;
+      prototypeGuide.value = null;
+      phase1Analysis.value = null;
+      workflowStage.value = 'idle';
+      customTitleInput.value = '';
+      statusMessage.value = `已完成 StudyLab V2 品質審查並產生「${generated.title}」教材（${generated.knowledgeUnits?.length ?? generated.sections.length} 個主題單元）。`;
+    }
+  } finally {
+    isProcessing.value = false;
+  }
 }
 
 function handleDownloadHtml(guide: StudyGuideDocument): void {
-  if (typeof document === 'undefined') return;
   const blob = new Blob([guide.htmlContent], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  const safeName = guide.title.replace(/[\\/:*?"<>|]/g, '_') || 'study-guide';
-  link.download = `${safeName}.html`;
+  link.download = `${guide.title.replace(/[^\w\u4e00-\u9fff-]+/g, '_')}.html`;
   link.click();
   URL.revokeObjectURL(url);
-}
-
-function handleOpenHtmlTab(guide: StudyGuideDocument): void {
-  if (typeof window === 'undefined') return;
-  const blob = new Blob([guide.htmlContent], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 function startRename(guide: StudyGuideDocument): void {
@@ -305,12 +334,8 @@ function saveRename(id: string): void {
 }
 
 function handleDeleteGuide(id: string): void {
-  if (selectedGuideId.value === id) {
-    selectedGuideId.value = null;
-  }
-  if (editingId.value === id) {
-    cancelRename();
-  }
+  if (selectedGuideId.value === id) selectedGuideId.value = null;
+  if (editingId.value === id) cancelRename();
   learningStore.removeStudyGuide(id);
 }
 </script>
@@ -320,18 +345,18 @@ function handleDeleteGuide(id: string): void {
     class="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-5"
     data-testid="study-guide-studio"
   >
-    <!-- Header & Official Resource Links -->
+    <!-- Studio Header -->
     <div class="flex items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
       <div class="space-y-1">
         <div class="flex items-center gap-2">
           <BookOpenCheck class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
           <h3 class="text-sm font-semibold text-[#1E293B]">
-            PDF / Word 轉好讀圖表 HTML 教材
+            StudyLab AI V2｜主題理解與視覺比較教材建置工作流
           </h3>
-          <StatusBadge label="流程圖・對照表・閃卡" tone="primary" :show-dot="false" />
+          <StatusBadge label="九大知識分類・三類日期過濾・試作 3 單元確認" tone="primary" :show-dot="false" />
         </div>
         <p class="text-xs text-[#64748B]">
-          上傳檔案或貼上重點，即自動整理為結構化圖表與對照表教材；點選下方主題卡開始複習。
+          流程：1. PDF 逐頁解析與分類（抽離制定／修法年份） → 2. 學習需求訪談 → 3. 先試作 3 個代表單元確認 → 4. 完整教材與離線 HTML 匯出。
         </p>
       </div>
 
@@ -341,112 +366,78 @@ function handleDeleteGuide(id: string): void {
           class="px-3 py-1.5 rounded border border-[#E2E8F0] text-xs text-[#475569] hover:bg-slate-50 cursor-pointer"
           @click="showOfficialLinks = !showOfficialLinks"
         >
-          {{ showOfficialLinks ? '收合官方載點' : '官方免費題庫載點' }}
+          {{ showOfficialLinks ? '收合官方載點' : '官方題庫／法規載點' }}
         </button>
         <button
           type="button"
           class="px-3 py-1.5 rounded border border-[#E2E8F0] text-xs text-[#334155] hover:bg-slate-50 cursor-pointer"
           @click="showPasteBox = !showPasteBox"
         >
-          {{ showPasteBox ? '收合貼上區' : '貼上文字轉教材' }}
+          {{ showPasteBox ? '收合貼上區' : '貼上文字啟動流程' }}
         </button>
       </div>
     </div>
 
-    <!-- Collapsible Official Resource Strip -->
     <div
       v-if="showOfficialLinks"
       class="rounded-md bg-[#F8FAFC] border border-[#E2E8F0] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]"
     >
-      <span>官方公開下載（下載 PDF 後即可上傳轉檔）：</span>
+      <span>請提供真實原始 PDF 或由此取得官方公開 PDF 後上傳解析：</span>
       <div class="flex flex-wrap items-center gap-3">
-        <a
-          href="https://www.wdasec.gov.tw/"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-[#0F766E] font-medium hover:underline"
-        >
-          <span>技檢中心（乙級 22200 題庫）</span>
-          <ExternalLink class="h-3 w-3" aria-hidden="true" />
+        <a href="https://law.moj.gov.tw/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[#0F766E] font-medium hover:underline">
+          <span>全國法規資料庫</span><ExternalLink class="h-3 w-3" aria-hidden="true" />
         </a>
-        <a
-          href="https://isafeel.osha.gov.tw/mooc/index.php"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-[#0F766E] font-medium hover:underline"
-        >
-          <span>職安署數位學習平台</span>
-          <ExternalLink class="h-3 w-3" aria-hidden="true" />
-        </a>
-        <a
-          href="https://www.coapre.org.tw/"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-[#0F766E] font-medium hover:underline"
-        >
-          <span>職災預防中心辦訓講義</span>
-          <ExternalLink class="h-3 w-3" aria-hidden="true" />
+        <a href="https://www.wdasec.gov.tw/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[#0F766E] font-medium hover:underline">
+          <span>技檢中心（乙級題庫）</span><ExternalLink class="h-3 w-3" aria-hidden="true" />
         </a>
       </div>
     </div>
 
-    <!-- Upload & Conversion Controls -->
-    <div class="grid grid-cols-12 gap-3 items-end text-xs">
+    <!-- Upload Bar (Idle Stage) -->
+    <div v-if="workflowStage === 'idle'" class="grid grid-cols-12 gap-3 items-end text-xs">
       <div class="col-span-3">
-        <label class="block font-semibold text-[#475569] mb-1" for="study-custom-title">
-          教材主題名稱（選填）
-        </label>
+        <label class="block font-semibold text-[#475569] mb-1" for="study-custom-title">教材主題名稱（選填）</label>
         <input
           id="study-custom-title"
           v-model="customTitleInput"
           data-testid="study-guide-title-input"
           type="text"
-          placeholder="例如：高架作業防墜規定"
+          placeholder="例如：職業安全衛生法規重點"
           class="w-full rounded border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
         />
       </div>
 
       <div class="col-span-2">
-        <label class="block font-semibold text-[#475569] mb-1" for="study-category-select">
-          領域分類
-        </label>
+        <label class="block font-semibold text-[#475569] mb-1" for="study-category">領域分類</label>
         <select
-          id="study-category-select"
+          id="study-category"
           v-model="selectedCategory"
-          class="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
+          class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white focus:border-[#0F766E] focus:outline-none"
         >
           <option value="">自動偵測</option>
-          <option v-for="cat in props.categories" :key="cat" :value="cat">{{ cat }}</option>
+          <option v-for="cat in categories" :key="cat" :value="cat">{{ cat }}</option>
         </select>
       </div>
 
       <div class="col-span-3">
-        <label class="block font-semibold text-[#475569] mb-1" for="study-ai-model-select">
-          分析模式（OpenAI 共用金鑰）
-        </label>
+        <label class="block font-semibold text-[#475569] mb-1" for="study-ai-model">AI 模型</label>
         <select
-          id="study-ai-model-select"
+          id="study-ai-model"
           v-model="selectedAiModel"
           :disabled="!isAgentEnabled || !useAiEnhancement"
-          data-testid="study-ai-model-select"
-          class="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs focus:border-[#0F766E] focus:outline-none disabled:bg-slate-100"
+          class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white disabled:bg-slate-100"
         >
-          <option value="gpt-4.1-mini">gpt-4.1-mini（標準・約 NT$0.35/份）</option>
-          <option value="gpt-4.1">gpt-4.1（深度圖表・約 NT$1.7/份）</option>
+          <option value="gpt-4.1-mini">gpt-4.1-mini（快速均衡）</option>
+          <option value="gpt-4.1">gpt-4.1（深度教學）</option>
         </select>
       </div>
 
       <div class="col-span-2 flex items-center pb-2">
         <label class="inline-flex items-center gap-1.5 cursor-pointer text-xs text-[#334155]">
-          <input
-            v-model="useAiEnhancement"
-            type="checkbox"
-            :disabled="!isAgentEnabled"
-            class="rounded border-[#CBD5E1] text-[#0F766E] focus:ring-[#0F766E]"
-          />
+          <input v-model="useAiEnhancement" type="checkbox" :disabled="!isAgentEnabled" class="rounded text-[#0F766E]" />
           <span class="inline-flex items-center gap-1">
             <Sparkles class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
-            <span>{{ isAgentEnabled ? 'AI 圖表分析' : '本機模式' }}</span>
+            <span>{{ isAgentEnabled ? 'AI 深度編整' : '本機引擎' }}</span>
           </span>
         </label>
       </div>
@@ -454,11 +445,11 @@ function handleDeleteGuide(id: string): void {
       <div class="col-span-2">
         <label
           class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#0F766E] text-white font-semibold hover:bg-[#0D655E] transition-colors cursor-pointer"
-          :class="{ 'opacity-60 pointer-events-none': isConverting }"
+          :class="{ 'opacity-60 pointer-events-none': isProcessing }"
         >
-          <Loader2 v-if="isConverting" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <Loader2 v-if="isProcessing" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           <FileUp v-else class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{{ isConverting ? '分析中...' : '上傳 PDF / Word' }}</span>
+          <span>{{ isProcessing ? '解析中...' : '上傳 PDF / Word' }}</span>
           <input
             type="file"
             accept=".pdf,.docx,.md,.markdown,.txt"
@@ -470,494 +461,273 @@ function handleDeleteGuide(id: string): void {
       </div>
     </div>
 
-    <p class="text-[11px] text-[#64748B]">
-      支援格式：<code>.pdf</code>（可選取文字之 PDF）、<code>.docx</code>（Microsoft Word）、<code>.md</code>、<code>.txt</code>。若為舊版 <code>.doc</code>，請先於 Word 另存為 <code>.docx</code> 或 <code>.pdf</code>。
-    </p>
-
-    <!-- Optional Paste Text Box -->
-    <div v-if="showPasteBox" class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3 text-xs">
-      <div class="grid grid-cols-12 gap-3">
-        <div class="col-span-4">
-          <input
-            v-model="pastedTitle"
-            type="text"
-            placeholder="教材標題（例如：職業安全衛生法重點摘要）"
-            class="w-full rounded border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
-          />
-        </div>
-        <div class="col-span-8 flex justify-end">
-          <button
-            type="button"
-            :disabled="isConverting"
-            class="px-4 py-2 rounded bg-[#0F766E] text-white font-semibold hover:bg-[#0D655E] cursor-pointer disabled:opacity-60"
-            @click="handleConvertPastedText"
-          >
-            {{ isConverting ? '轉換中...' : '立即轉為記憶 HTML 教材' }}
-          </button>
-        </div>
+    <!-- Paste Panel -->
+    <div v-if="showPasteBox && workflowStage === 'idle'" class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3 text-xs">
+      <div class="flex items-center gap-3">
+        <input
+          v-model="pastedTitle"
+          type="text"
+          placeholder="教材標題（例如：職業安全衛生法規講義）"
+          class="flex-1 rounded border border-[#CBD5E1] bg-white px-3 py-2 text-xs"
+        />
+        <button
+          type="button"
+          class="px-4 py-2 rounded bg-[#0F766E] text-white font-semibold hover:bg-[#0D655E] cursor-pointer"
+          @click="handleStartPastedAnalysis"
+        >
+          開始 V2 解析與知識分類
+        </button>
       </div>
       <textarea
         v-model="pastedText"
         rows="4"
-        placeholder="貼上講義章節、法規條文或課程重點文字..."
-        class="w-full rounded border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
+        placeholder="貼上原始講義文字，將先分析知識分類與日期類型，並先試作 3 個代表單元給您確認..."
+        class="w-full rounded border border-[#CBD5E1] bg-white px-3 py-2 text-xs"
       />
     </div>
 
-    <p v-if="statusMessage" class="text-xs text-[#0F766E] bg-teal-50 border border-teal-200 rounded px-3 py-2">
-      {{ statusMessage }}
-    </p>
-    <p v-if="errorMessage" class="text-xs text-[#DC2626] bg-red-50 border border-red-200 rounded px-3 py-2">
-      {{ errorMessage }}
-    </p>
+    <p v-if="statusMessage" class="text-xs text-[#0F766E] bg-teal-50 border border-teal-200 rounded px-3 py-2">{{ statusMessage }}</p>
+    <p v-if="errorMessage" class="text-xs text-[#DC2626] bg-red-50 border border-red-200 rounded px-3 py-2">{{ errorMessage }}</p>
 
-    <!-- Interactive HTML Reader (Detail View) -->
+    <!-- STAGE 1 & 2: Phase 1 Analysis (9-Categories & 3-Date Discrimination) + Section 9 Questionnaire -->
     <div
-      v-if="selectedGuide"
-      data-testid="study-guide-reader"
-      class="rounded-lg border border-[#CBD5E1] bg-[#FBFDFC] p-5 space-y-5"
+      v-if="workflowStage === 'interview' && phase1Analysis"
+      data-testid="studylab-phase1-panel"
+      class="rounded-lg border border-[#0F766E]/40 bg-[#F8FAFC] p-5 space-y-5 text-xs"
     >
-      <!-- Reader Toolbar -->
-      <div class="flex items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
-        <div class="space-y-1.5">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:underline cursor-pointer"
-            @click="selectedGuideId = null"
-          >
-            <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>返回教材主題列表</span>
-          </button>
-
-          <div class="flex items-center gap-2 flex-wrap">
-            <h4 class="text-lg font-bold text-[#1E293B]">{{ selectedGuide.title }}</h4>
-            <StatusBadge :label="selectedGuide.category" tone="primary" :show-dot="false" />
-            <span class="px-2 py-0.5 rounded bg-slate-100 text-[#475569] text-[11px] font-medium">
-              {{ selectedGuide.sourceFileName }}
-            </span>
-          </div>
-          <p class="text-xs text-[#475569] leading-relaxed">{{ selectedGuide.overview }}</p>
+      <div class="flex items-start justify-between gap-4 border-b border-[#E2E8F0] pb-3">
+        <div>
+          <span class="text-[11px] font-bold text-[#0F766E] uppercase">Step 1 & 2｜知識分類分析・日期過濾報告與需求訪談</span>
+          <h4 class="text-base font-bold text-[#1E293B] mt-0.5">{{ phase1Analysis.fileName }}</h4>
         </div>
-
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            data-testid="toggle-recall-mask-btn"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium cursor-pointer transition-colors"
-            :class="
-              recallMaskActive
-                ? 'bg-[#D97706] text-white'
-                : 'border border-[#0F766E] text-[#0F766E] bg-white hover:bg-teal-50'
-            "
-            @click="toggleRecallMask"
-          >
-            <EyeOff v-if="recallMaskActive" class="h-3.5 w-3.5" aria-hidden="true" />
-            <Eye v-else class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ recallMaskActive ? '關閉遮罩（顯示考點）' : '考點遮罩背誦模式' }}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="download-study-html-btn"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#0F766E] text-white text-xs font-medium hover:bg-[#0D655E] cursor-pointer"
-            @click="handleDownloadHtml(selectedGuide)"
-          >
-            <Download class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>下載互動 .html 教材</span>
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs text-[#334155] hover:bg-slate-50 cursor-pointer"
-            @click="handleOpenHtmlTab(selectedGuide)"
-          >
-            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>新分頁開啟</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Topic Reader Switcher Tabs -->
-      <div class="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-3">
-        <button
-          type="button"
-          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
-          :class="
-            activeReaderTab === 'visual'
-              ? 'bg-[#0F766E] text-white'
-              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
-          "
-          @click="activeReaderTab = 'visual'"
-        >
-          1. 圖示與比較表（{{ (selectedGuide.diagrams?.length ?? 0) }} 圖 / {{ (selectedGuide.comparisonTables?.length ?? 0) }} 表）
-        </button>
-        <button
-          type="button"
-          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
-          :class="
-            activeReaderTab === 'sections'
-              ? 'bg-[#0F766E] text-white'
-              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
-          "
-          @click="activeReaderTab = 'sections'"
-        >
-          2. 邏輯單元整理（{{ selectedGuide.sections.length }}）
-        </button>
-        <button
-          type="button"
-          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
-          :class="
-            activeReaderTab === 'flashcards'
-              ? 'bg-[#0F766E] text-white'
-              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
-          "
-          @click="activeReaderTab = 'flashcards'"
-        >
-          3. 記憶閃卡測驗（{{ selectedGuide.flashcards.length }}）
-        </button>
-        <button
-          type="button"
-          class="px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors"
-          :class="
-            activeReaderTab === 'tutor'
-              ? 'bg-[#0F766E] text-white'
-              : 'bg-white text-[#475569] border border-[#E2E8F0] hover:bg-slate-50'
-          "
-          @click="activeReaderTab = 'tutor'"
-        >
-          4. AI 陪讀圖表助教
+        <button type="button" class="text-xs text-[#64748B] hover:text-[#1E293B] cursor-pointer" @click="resetWizard">
+          取消重新上傳
         </button>
       </div>
 
-      <!-- Tab 1: Visual Diagrams & Comparison Tables + Mnemonics -->
-      <div v-show="activeReaderTab === 'visual'" class="space-y-4">
-        <!-- Visual Diagrams (Flowcharts / Decision Trees / Mind Maps) -->
-        <div
-          v-if="selectedGuide.diagrams && selectedGuide.diagrams.length > 0"
-          data-testid="study-diagrams-section"
-          class="space-y-3"
-        >
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-            <GitBranch class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-            <span>圖示記憶區（流程圖／判定樹／概念架構）</span>
+      <!-- 3 Diagnostic Cards Showing Date Discrimination & Classification -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="rounded bg-white border border-[#E2E8F0] p-3 space-y-1">
+          <div class="font-semibold text-[#1E293B]">PDF 可讀頁數與主題章節</div>
+          <div class="text-[#475569]">共 <strong>{{ phase1Analysis.totalPages }} 頁</strong>（可讀 {{ phase1Analysis.readablePagesCount }} 頁）</div>
+          <div class="text-[#64748B]">主題：{{ phase1Analysis.detectedTopics.slice(0, 3).join('、') }}</div>
+        </div>
+
+        <div class="rounded bg-white border border-emerald-200 p-3 space-y-1">
+          <div class="font-semibold text-emerald-900">第一類：實質考試數字（保留）</div>
+          <div class="text-emerald-800">
+            {{ phase1Analysis.substantiveNumbersFound.slice(0, 5).join('、') || '尚無顯著數值門檻' }}
           </div>
-          <div class="grid grid-cols-1 gap-3">
-            <MermaidDiagram
-              v-for="diag in selectedGuide.diagrams"
-              :key="diag.id"
-              :code="diag.mermaidCode"
-              :title="diag.title"
-              :caption="diag.caption"
-            />
+          <div v-if="phase1Analysis.legalApplicabilityDatesFound.length > 0" class="text-[11px] text-[#0F766E]">
+            第二類適用生效日：{{ phase1Analysis.legalApplicabilityDatesFound.slice(0, 3).join('、') }}
           </div>
         </div>
 
-        <!-- Structured Comparison Tables -->
-        <div
-          v-if="selectedGuide.comparisonTables && selectedGuide.comparisonTables.length > 0"
-          data-testid="study-tables-section"
-          class="space-y-3"
-        >
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-            <Table2 class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-            <span>表格分析（條件對照・法規差異整理）</span>
+        <div class="rounded bg-white border border-amber-200 p-3 space-y-1">
+          <div class="font-semibold text-[#92400E]">第三類：歷史背景年份（預設抽離）</div>
+          <div class="text-[#78350F]">
+            已識別並排除：{{ phase1Analysis.historicalBackgroundDatesFiltered.slice(0, 5).join('、') || '無歷史年份雜訊' }}
           </div>
-          <div
-            v-for="tbl in selectedGuide.comparisonTables"
-            :key="tbl.id"
-            class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5"
-          >
-            <h5 class="text-xs font-semibold text-[#1E293B]">{{ tbl.title }}</h5>
-            <div class="overflow-x-auto">
-              <table class="w-full border-collapse text-xs">
-                <thead>
-                  <tr class="bg-teal-50 text-[#0F766E] text-left">
-                    <th
-                      v-for="header in tbl.headers"
-                      :key="header"
-                      class="border border-[#E2E8F0] px-3 py-2 font-semibold"
-                    >
-                      {{ header }}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, rIdx) in tbl.rows" :key="rIdx" class="even:bg-[#F8FAFC]">
-                    <td
-                      v-for="(cell, cIdx) in row"
-                      :key="cIdx"
-                      class="border border-[#E2E8F0] px-3 py-2 text-[#334155]"
-                    >
-                      {{ cell }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div
-              v-if="tbl.takeaway"
-              class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[11px] text-[#115E59]"
-            >
-              <strong>比較關鍵：</strong>{{ tbl.takeaway }}
-            </div>
-          </div>
+          <div class="text-[11px] text-[#64748B]">不會混入必背數字表或主要章節。</div>
         </div>
-
-        <!-- Mnemonics Callout -->
-        <div
-          v-if="selectedGuide.mnemonics.length > 0"
-          class="rounded-md border border-amber-200 bg-amber-50/70 p-4 space-y-2"
-        >
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-            <Lightbulb class="h-4 w-4 text-amber-600" aria-hidden="true" />
-            <span>記憶口訣與速記提示</span>
-          </div>
-          <ul class="space-y-1 text-xs text-amber-950 list-disc pl-5">
-            <li v-for="mnemonic in selectedGuide.mnemonics" :key="mnemonic">{{ mnemonic }}</li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Tab 2: Expand / Collapse Sections -->
-      <div v-show="activeReaderTab === 'sections'" class="space-y-3">
-        <div class="flex items-center justify-between text-xs">
-          <span class="font-semibold text-[#1E293B]">
-            結構化單元閱讀（共 {{ selectedGuide.sections.length }} 單元）
-            <span v-if="recallMaskActive" class="text-[#D97706] font-normal ml-2">
-              · 已遮罩關鍵詞，點擊灰色方塊即可揭曉
-            </span>
-          </span>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="text-[#0F766E] hover:underline cursor-pointer"
-              @click="setAllSectionsExpanded(true)"
-            >
-              全部展開
-            </button>
-            <span class="text-[#CBD5E1]">|</span>
-            <button
-              type="button"
-              class="text-[#64748B] hover:underline cursor-pointer"
-              @click="setAllSectionsExpanded(false)"
-            >
-              全部收合
-            </button>
-          </div>
-        </div>
-
-        <div class="space-y-3">
-          <div
-            v-for="(sec, idx) in selectedGuide.sections"
-            :key="sec.id"
-            data-testid="study-guide-section-item"
-            class="rounded-md border border-[#E2E8F0] bg-white overflow-hidden"
-          >
-            <button
-              type="button"
-              class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-[#F8FAFC] hover:bg-slate-100/80 cursor-pointer"
-              @click="toggleSection(sec.id)"
-            >
-              <div class="flex items-center gap-2.5">
-                <span class="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold">
-                  {{ idx + 1 }}
-                </span>
-                <span class="text-sm font-semibold text-[#1E293B]">{{ sec.title }}</span>
-              </div>
-              <ChevronDown
-                v-if="expandedSectionIds[sec.id]"
-                class="h-4 w-4 text-[#64748B]"
-                aria-hidden="true"
-              />
-              <ChevronRight v-else class="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-            </button>
-
-            <div v-if="expandedSectionIds[sec.id]" class="p-4 space-y-3 text-xs border-t border-[#E2E8F0]">
-              <p class="text-[#475569] leading-relaxed">{{ sec.summary }}</p>
-
-              <ul class="space-y-2 text-[#1E293B] leading-relaxed list-disc pl-5">
-                <li v-for="(pt, ptIdx) in sec.bulletPoints" :key="ptIdx">
-                  <template v-for="(seg, sIdx) in splitSegments(pt)" :key="sIdx">
-                    <button
-                      v-if="seg.isKeyTerm"
-                      type="button"
-                      class="inline px-1.5 py-0.5 mx-0.5 rounded font-semibold transition-colors"
-                      :class="
-                        recallMaskActive && !revealedTokenKeys[`${sec.id}-${ptIdx}-${sIdx}`]
-                          ? 'bg-slate-300 text-transparent select-none cursor-pointer'
-                          : 'bg-amber-200/80 text-[#1E293B]'
-                      "
-                      @click="toggleRevealToken(`${sec.id}-${ptIdx}-${sIdx}`)"
-                    >
-                      {{ seg.text }}
-                    </button>
-                    <span v-else>{{ seg.text }}</span>
-                  </template>
-                </li>
-              </ul>
-
-              <div
-                v-if="sec.memoryTip"
-                class="rounded bg-teal-50/70 border border-teal-200 px-3 py-2 text-[#115E59]"
-              >
-                <strong>記憶重點：</strong>{{ sec.memoryTip }}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 3: Active Recall Flashcards -->
-      <div v-show="activeReaderTab === 'flashcards'" class="space-y-3">
-        <div v-if="selectedGuide.flashcards.length === 0" class="text-xs text-[#64748B] py-4">
-          此教材目前無閃卡題目。
-        </div>
-        <template v-else>
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#1E293B]">
-            <HelpCircle class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-            <span>自我檢測記憶閃卡（Active Recall，共 {{ selectedGuide.flashcards.length }} 題）</span>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <article
-              v-for="(fc, fIdx) in selectedGuide.flashcards"
-              :key="fc.id"
-              data-testid="study-flashcard-item"
-              class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-2.5 text-xs"
-            >
-              <div class="font-semibold text-[#1E293B] leading-relaxed">
-                Q{{ fIdx + 1 }}. {{ fc.question }}
-              </div>
-              <div v-if="fc.hint" class="text-[11px] text-[#64748B]">提示：{{ fc.hint }}</div>
-              <div>
-                <button
-                  type="button"
-                  class="px-2.5 py-1 rounded border border-[#0F766E] text-[#0F766E] text-[11px] font-medium hover:bg-teal-50 cursor-pointer"
-                  @click="toggleFlashcard(fc.id)"
-                >
-                  {{ revealedFlashcardIds[fc.id] ? '隱藏答案' : '顯示答案' }}
-                </button>
-              </div>
-              <div
-                v-if="revealedFlashcardIds[fc.id]"
-                class="rounded bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-[#334155] leading-relaxed"
-              >
-                {{ fc.answer }}
-              </div>
-            </article>
-          </div>
-        </template>
-      </div>
-
-      <!-- Tab 4: Dedicated Study Tutor Agent -->
-      <div v-show="activeReaderTab === 'tutor'">
-        <StudyTutorPanel :guide="selectedGuide" />
-      </div>
-    </div>
-
-    <!-- Saved Study Guides Topic Grid -->
-    <div v-else class="space-y-3">
-      <div class="flex items-center justify-between text-xs">
-        <span class="font-semibold text-[#1E293B]">
-          已轉換的互動 HTML 教材主題（共 {{ learningStore.studyGuides.length }} 份）
-        </span>
       </div>
 
       <div
-        v-if="learningStore.studyGuides.length === 0"
-        data-testid="study-guides-empty"
-        class="rounded-md border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs text-[#64748B]"
+        v-if="phase1Analysis.unreadableOrScannedPages.length > 0"
+        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-[#DC2626] flex items-center gap-2"
       >
-        尚未上傳轉換教材；請從上方選擇 PDF 或 Word（.docx）講義檔，即可自動產生好讀記憶 HTML 教材。
+        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>警告：第 {{ phase1Analysis.unreadableOrScannedPages.join('、') }} 頁無法擷取文字層（疑似掃描頁），系統不會假裝完成分析。</span>
       </div>
 
-      <div v-else class="grid grid-cols-2 gap-3" data-testid="study-guide-list">
-        <article
+      <!-- Section 9: 8-Item Learner Questionnaire -->
+      <div class="rounded-md border border-[#E2E8F0] bg-white p-4 space-y-4">
+        <h5 class="text-sm font-semibold text-[#1E293B]">請確認學習需求（確認後將先產出 3 個代表性試作單元）</h5>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-3">
+            <label class="block font-semibold text-[#475569] mb-1">1. 學習目標</label>
+            <select v-model="preferences.purpose" class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white">
+              <option v-for="p in purposeOptions" :key="p" :value="p">{{ p }}</option>
+            </select>
+          </div>
+          <div class="col-span-3">
+            <label class="block font-semibold text-[#475569] mb-1">2. 考試名稱／類型</label>
+            <input v-model="preferences.certificationName" type="text" class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs" />
+          </div>
+          <div class="col-span-3">
+            <label class="block font-semibold text-[#475569] mb-1">3. 學習者程度</label>
+            <select v-model="preferences.learnerLevel" class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white">
+              <option v-for="lvl in learnerLevelOptions" :key="lvl" :value="lvl">{{ lvl }}</option>
+            </select>
+          </div>
+          <div class="col-span-3">
+            <label class="block font-semibold text-[#475569] mb-1">4. 整理深度</label>
+            <select v-model="preferences.depth" class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white">
+              <option v-for="d in depthOptions" :key="d.value" :value="d.value">{{ d.value }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-[#475569] mb-1.5">5. 偏好的視覺化方式（可複選）</label>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="opt in presentationOptions"
+              :key="opt"
+              type="button"
+              class="px-2.5 py-1 rounded border text-[11px] cursor-pointer"
+              :class="preferences.presentations.includes(opt) ? 'bg-[#0F766E] text-white border-[#0F766E]' : 'bg-white text-[#475569] border-[#E2E8F0]'"
+              @click="togglePresentation(opt)"
+            >
+              {{ opt }}
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-5 pt-1 text-xs text-[#334155]">
+          <label class="inline-flex items-center gap-1.5"><input v-model="preferences.includeFlashcardsAndQuiz" type="checkbox" /> 6. 包含翻面記憶卡與測驗</label>
+          <label class="inline-flex items-center gap-1.5"><input v-model="preferences.allowExternalSupplement" type="checkbox" /> 7. 允許補充教材以外實務解析</label>
+          <label class="inline-flex items-center gap-1.5"><input v-model="preferences.preserveHistoricalEvolution" type="checkbox" /> 8. 保留歷史沿革於主章節（預設勾除、收合至附錄）</label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+          <button
+            type="button"
+            data-testid="studylab-generate-prototypes-btn"
+            :disabled="isProcessing"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#0F766E] text-white font-semibold hover:bg-[#0D655E] cursor-pointer disabled:opacity-60"
+            @click="runGenerationStage('prototypes')"
+          >
+            <Loader2 v-if="isProcessing" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <ArrowRight v-else class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{{ isProcessing ? '產生 3 個試作單元中...' : '產生 3 個代表性教材試作單元（供確認）' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 3: 3 Prototype Units Preview & Explicit User Confirmation Gate -->
+    <div
+      v-if="workflowStage === 'prototype_review' && prototypeGuide"
+      data-testid="studylab-prototype-review"
+      class="rounded-lg border-2 border-[#0F766E] bg-white p-5 space-y-4 text-xs"
+    >
+      <div class="flex items-start justify-between gap-4 border-b border-[#E2E8F0] pb-3">
+        <div>
+          <span class="text-[11px] font-bold text-[#0F766E] uppercase">Step 3｜三個代表性試作單元預覽與確認</span>
+          <h4 class="text-base font-bold text-[#1E293B] mt-0.5">
+            請確認以下 3 個試作單元（觀念圖解＋比較/數字＋流程/情境）
+          </h4>
+          <p class="text-[#92400E] font-medium mt-1">
+            這樣的整理深度及圖表呈現方式是否符合你的學習需求？有哪些地方希望增加、減少或調整？
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="px-3 py-1.5 rounded border border-[#CBD5E1] text-[#475569] hover:bg-slate-50 cursor-pointer"
+            @click="workflowStage = 'interview'"
+          >
+            調整規則並重新試作
+          </button>
+          <button
+            type="button"
+            data-testid="studylab-confirm-full-btn"
+            :disabled="isProcessing"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#0F766E] text-white font-semibold hover:bg-[#0D655E] cursor-pointer disabled:opacity-60"
+            @click="runGenerationStage('full')"
+          >
+            <CheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{{ isProcessing ? '完整教材生成中...' : '確認滿意，開始完整教材生成' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Reuse StudyGuideReader to preview the 3 representative prototype units live -->
+      <StudyGuideReader
+        :guide="prototypeGuide"
+        @back="workflowStage = 'interview'"
+        @download-html="handleDownloadHtml"
+      />
+    </div>
+
+    <!-- Active Saved Reader -->
+    <StudyGuideReader
+      v-if="selectedGuide && workflowStage === 'idle'"
+      :guide="selectedGuide"
+      @back="selectedGuideId = null"
+      @download-html="handleDownloadHtml"
+    />
+
+    <!-- Saved Study Guides Library Grid -->
+    <div v-else-if="workflowStage === 'idle'" class="space-y-2.5">
+      <div
+        v-if="learningStore.studyGuides.length === 0"
+        data-testid="study-guides-empty"
+        class="rounded-md border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-6 py-8 text-center text-xs text-[#64748B]"
+      >
+        尚未產生主題教材；請上傳 PDF 或 Word，系統將先進行知識分類與 3 個單元試作確認，再生成完整複習網站。
+      </div>
+
+      <div v-else class="grid grid-cols-3 gap-3">
+        <div
           v-for="guide in learningStore.studyGuides"
           :key="guide.id"
           data-testid="study-guide-card"
-          class="group rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2.5 hover:border-[#0F766E] hover:bg-white transition-colors cursor-pointer"
+          class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0F766E] transition-colors p-4 flex flex-col justify-between gap-3 cursor-pointer"
           @click="selectedGuideId = guide.id"
         >
-          <div class="flex items-start justify-between gap-2">
-            <div class="flex-1 min-w-0" @click.stop>
-              <div v-if="editingId === guide.id" class="flex items-center gap-1.5">
-                <input
-                  v-model="editingTitle"
-                  type="text"
-                  class="flex-1 rounded border border-[#0F766E] bg-white px-2 py-1 text-xs focus:outline-none"
-                  @keyup.enter="saveRename(guide.id)"
-                  @keyup.escape="cancelRename"
-                />
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <StatusBadge :label="guide.category" tone="primary" :show-dot="false" />
+                <StatusBadge label="V2 主題重構" tone="success" :show-dot="false" />
+              </div>
+              <div class="flex items-center gap-1" @click.stop>
                 <button
                   type="button"
-                  class="p-1 rounded bg-[#0F766E] text-white cursor-pointer"
-                  aria-label="儲存教材名稱"
-                  @click="saveRename(guide.id)"
+                  title="下載離線 HTML"
+                  class="p-1 text-[#64748B] hover:text-[#0F766E] cursor-pointer"
+                  @click="handleDownloadHtml(guide)"
                 >
-                  <Check class="h-3 w-3" aria-hidden="true" />
+                  <Download class="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
-                  class="p-1 rounded border border-[#E2E8F0] bg-white text-[#475569] cursor-pointer"
-                  aria-label="取消改名"
-                  @click="cancelRename"
+                  title="重新命名"
+                  class="p-1 text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+                  @click="startRename(guide)"
                 >
-                  <X class="h-3 w-3" aria-hidden="true" />
+                  <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  title="刪除教材"
+                  class="p-1 text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                  @click="handleDeleteGuide(guide.id)"
+                >
+                  <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
-              <h4
-                v-else
-                class="text-sm font-semibold text-[#1E293B] group-hover:text-[#0F766E] truncate"
-                @click="selectedGuideId = guide.id"
-              >
-                {{ guide.title }}
-              </h4>
             </div>
 
-            <div class="flex items-center gap-1 shrink-0" @click.stop>
-              <button
-                type="button"
-                aria-label="重新命名教材"
-                class="p-1 text-[#64748B] hover:text-[#0F766E] cursor-pointer"
-                @click="startRename(guide)"
-              >
-                <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="下載 HTML 教材"
-                class="p-1 text-[#64748B] hover:text-[#0F766E] cursor-pointer"
-                @click="handleDownloadHtml(guide)"
-              >
-                <Download class="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="刪除教材"
-                class="p-1 text-[#64748B] hover:text-[#DC2626] cursor-pointer"
-                @click="handleDeleteGuide(guide.id)"
-              >
-                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+            <div v-if="editingId === guide.id" class="flex items-center gap-1.5" @click.stop>
+              <input v-model="editingTitle" type="text" class="flex-1 rounded border border-[#0F766E] px-2 py-1 text-xs bg-white" @keyup.enter="saveRename(guide.id)" />
+              <button type="button" class="p-1 text-[#0F766E]" @click="saveRename(guide.id)"><Check class="h-3.5 w-3.5" aria-hidden="true" /></button>
+              <button type="button" class="p-1 text-[#64748B]" @click="cancelRename"><X class="h-3.5 w-3.5" aria-hidden="true" /></button>
             </div>
+            <h4 v-else class="text-sm font-semibold text-[#1E293B] line-clamp-2">{{ guide.title }}</h4>
+            <p class="text-[11px] text-[#475569] line-clamp-2">{{ guide.overview }}</p>
           </div>
 
-          <p class="text-[11px] text-[#64748B] line-clamp-2">{{ guide.overview }}</p>
-
-          <div class="flex items-center justify-between pt-2 border-t border-[#E2E8F0] text-[11px]">
-            <div class="flex items-center gap-1.5">
-              <span class="px-1.5 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200">
-                {{ guide.category }}
-              </span>
-              <span class="text-[#64748B]">
-                {{ (guide.diagrams?.length ?? 0) }} 圖 · {{ (guide.comparisonTables?.length ?? 0) }} 表 · {{ guide.sections.length }} 單元
-              </span>
-            </div>
-            <span class="inline-flex items-center gap-1 font-medium text-[#0F766E]">
-              <span>閱讀教材</span>
-              <ArrowRight class="h-3 w-3" aria-hidden="true" />
+          <div class="flex items-center justify-between text-[11px] text-[#64748B] border-t border-[#E2E8F0] pt-2">
+            <span>{{ guide.knowledgeUnits?.length ?? guide.sections.length }} 單元 · {{ guide.quizQuestions?.length ?? 0 }} 題</span>
+            <span class="inline-flex items-center gap-1 text-[#0F766E] font-semibold">
+              <span>開啟教材</span><ArrowRight class="h-3 w-3" aria-hidden="true" />
             </span>
           </div>
-        </article>
+        </div>
       </div>
     </div>
   </section>
