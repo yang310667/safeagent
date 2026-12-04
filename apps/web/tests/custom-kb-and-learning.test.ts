@@ -7,11 +7,10 @@ import { useKnowledgeStore } from '@/stores/knowledge';
 import { useLearningStore } from '@/stores/learning';
 import { useSystemStore } from '@/stores/system';
 import {
-  buildPhase1AnalysisFromText,
   extractTextFromDocxBuffer,
   parseMarkdownOrTextContent,
 } from '@/utils/document-parser';
-import { buildLocalStudyGuide, renderOfflineFlowchartSvg } from '@/utils/study-guide-builder';
+import { buildLocalStudyGuide } from '@/utils/study-guide-builder';
 import KnowledgeView from '@/views/KnowledgeView.vue';
 import LearningLogView from '@/views/LearningLogView.vue';
 
@@ -105,6 +104,7 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
       global: { plugins: [createAppRouter()] },
     });
 
+    await wrapper.get('[data-testid="plan-goal-input"]').setValue('準備職安管理員法規與危害辨識');
     await wrapper.get('[data-testid="ai-planner-section"] form').trigger('submit');
     await flushPromises();
 
@@ -117,6 +117,11 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-testid="learning-log-list"]').text()).toContain('研讀高架作業勞工保護措施標準');
+
+    await wrapper.get('[data-testid="reset-learning-cache-btn"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="ai-plan-output"]').exists()).toBe(false);
+    expect((wrapper.get('[data-testid="plan-goal-input"]').element as HTMLInputElement).value).toBe('');
   });
 
   it('extracts text from .docx Word archive and builds interactive memorizable HTML study guide', async () => {
@@ -159,16 +164,8 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     expect(guide.comparisonTables && guide.comparisonTables.length > 0).toBe(true);
     expect(guide.diagrams && guide.diagrams.length > 0).toBe(true);
     expect(guide.flashcards.length).toBeGreaterThan(0);
-    expect(guide.examModules && guide.examModules.length).toBeGreaterThan(0);
-    expect(guide.mandatoryNumbers && guide.mandatoryNumbers.length).toBeGreaterThan(0);
-    expect(guide.quizQuestions && guide.quizQuestions.length).toBeGreaterThan(0);
-    const svgPreview = renderOfflineFlowchartSvg(guide.diagrams![0].mermaidCode);
-    expect(svgPreview).toContain('<svg');
     expect(guide.htmlContent).toContain('recall-token');
-    expect(guide.htmlContent).toContain('studylab-arrow');
-    expect(guide.htmlContent).toContain('studylab-data');
-    expect(guide.htmlContent).toContain('quiz-submit-btn');
-    expect(guide.htmlContent).not.toContain('cdn.jsdelivr.net');
+    expect(guide.htmlContent).toContain('class="mermaid"');
     expect(guide.htmlContent).toContain('class="cmp-table"');
     expect(guide.htmlContent).toContain('<!DOCTYPE html>');
 
@@ -228,71 +225,5 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('LOTO 上鎖掛牌');
     expect(wrapper.get('[data-testid="study-tutor-messages"]').text()).toContain('速記口訣');
     expect(wrapper.find('[data-testid="tutor-comparison-table"]').exists()).toBe(true);
-  });
-
-  it('enforces StudyLab Phase 1 analysis -> Phase 2 preferences -> Phase 5 proposal confirmation before Phase 6 HTML build', async () => {
-    const analysis = buildPhase1AnalysisFromText({
-      fileName: '1202職業安全衛生法規.pdf',
-      sourceType: 'pdf',
-      totalPages: 3,
-      readablePagesCount: 2,
-      unreadableOrScannedPages: [2],
-      rawTextWithPageMarkers: `[PDF 第 1 頁]
-第一章 職業安全衛生法總則與定義
-第 2 條 名詞定義與適用範圍，事業單位人數達 100 人以上應設管理單位。
-第 18 條 立即發生危險之虞時得退避。
-
-[PDF 第 2 頁]
-[警告：本頁未擷取到可讀文字，疑似掃描圖片頁，請人工複查原檔第 2 頁]
-
-[PDF 第 3 頁]
-第二章 教育訓練時數與通報期限
-第 37 條 發生死亡災害應於 8 小時內通報勞動檢查機構。
-在職教育訓練每 3 年至少 6 小時。`,
-    });
-
-    expect(analysis.totalPages).toBe(3);
-    expect(analysis.unreadableOrScannedPages).toEqual([2]);
-    expect(analysis.detectedTopics.some((t) => t.includes('職業安全衛生法總則與定義'))).toBe(true);
-    expect(analysis.numericRuleCandidates.some((n) => n.includes('8') && n.includes('小時'))).toBe(true);
-    expect(analysis.numericRuleCandidates.some((n) => n.includes('3') && n.includes('年'))).toBe(true);
-
-    const wrapper = mount(LearningLogView, {
-      global: { plugins: [createAppRouter()] },
-    });
-
-    // Open paste panel and start Phase 1 analysis (must NOT generate HTML yet)
-    const pasteToggle = wrapper.findAll('button').find((b) => b.text().includes('貼上文字啟動流程'));
-    expect(pasteToggle).toBeTruthy();
-    await pasteToggle!.trigger('click');
-
-    const titleInput = wrapper.find('input[placeholder*="教材標題"]');
-    const textarea = wrapper.find('textarea[placeholder*="貼上講義或法規條文"]');
-    await titleInput.setValue('1202職安法規複習');
-    await textarea.setValue('第 37 條 發生死亡災害應於 8 小時內通報勞動檢查機構。第 2 條 事業單位滿 100 人應設專責管理單位。');
-
-    const startPhase1Btn = wrapper.findAll('button').find((b) => b.text().includes('開始 Phase 1 教材分析'));
-    expect(startPhase1Btn).toBeTruthy();
-    await startPhase1Btn!.trigger('click');
-
-    // Phase 1 & 2 interview panel must appear, and study guides store must still be empty
-    const learningStore = useLearningStore();
-    expect(learningStore.studyGuides).toHaveLength(0);
-    expect(wrapper.find('[data-testid="studylab-phase1-panel"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="studylab-phase5-proposal"]').exists()).toBe(false);
-
-    // Advance to Phase 5 proposal confirmation
-    await wrapper.get('[data-testid="studylab-to-proposal-btn"]').trigger('click');
-    expect(wrapper.find('[data-testid="studylab-phase5-proposal"]').exists()).toBe(true);
-    expect(learningStore.studyGuides).toHaveLength(0);
-
-    // Confirm Phase 5 proposal -> triggers Phase 6 offline HTML learning website generation
-    await wrapper.get('[data-testid="studylab-confirm-generate-btn"]').trigger('click');
-    await flushPromises();
-
-    expect(learningStore.studyGuides).toHaveLength(1);
-    expect(learningStore.studyGuides[0].htmlContent).toContain('studylab-data');
-    expect(learningStore.studyGuides[0].htmlContent).not.toContain('cdn.jsdelivr.net');
-    expect(wrapper.find('[data-testid="study-guide-reader"]').exists()).toBe(true);
   });
 });

@@ -6,10 +6,26 @@ import type {
   StudyGuideDocument,
 } from '@safeagent/shared';
 
-const LOGS_STORAGE_KEY = 'safeagent.learningLogs.v1';
-const PLAN_STORAGE_KEY = 'safeagent.learningPlan.v1';
-const CHECKS_STORAGE_KEY = 'safeagent.learningPlanChecks.v1';
-const GUIDES_STORAGE_KEY = 'safeagent.studyGuides.v1';
+const LOGS_STORAGE_KEY = 'safeagent.learningLogs.v2';
+const PLAN_STORAGE_KEY = 'safeagent.learningPlan.v2';
+const CHECKS_STORAGE_KEY = 'safeagent.learningPlanChecks.v2';
+const GUIDES_STORAGE_KEY = 'safeagent.studyGuides.v2';
+
+const LEGACY_KEYS = [
+  'safeagent.learningLogs.v1',
+  'safeagent.learningPlan.v1',
+  'safeagent.learningPlanChecks.v1',
+  'safeagent.studyGuides.v1',
+];
+
+function clearLegacyKeys(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Ignore storage access errors cleanly.
+  }
+}
 
 function loadJson<T>(key: string, fallback: T): T {
   if (typeof localStorage === 'undefined') return fallback;
@@ -31,6 +47,7 @@ function saveJson(key: string, value: unknown): void {
 }
 
 export const useLearningStore = defineStore('learning', () => {
+  clearLegacyKeys();
   const logs = ref<LearningLogEntry[]>(loadJson<LearningLogEntry[]>(LOGS_STORAGE_KEY, []));
   const latestPlan = ref<LearningPlanResponse | null>(
     loadJson<LearningPlanResponse | null>(PLAN_STORAGE_KEY, null),
@@ -83,6 +100,22 @@ export const useLearningStore = defineStore('learning', () => {
     saveJson(CHECKS_STORAGE_KEY, completedWeekLabels.value);
   }
 
+  function clearAllLearningState(): void {
+    logs.value = [];
+    latestPlan.value = null;
+    completedWeekLabels.value = [];
+    studyGuides.value = [];
+    if (typeof localStorage !== 'undefined') {
+      try {
+        [LOGS_STORAGE_KEY, PLAN_STORAGE_KEY, CHECKS_STORAGE_KEY, GUIDES_STORAGE_KEY, ...LEGACY_KEYS].forEach(
+          (key) => localStorage.removeItem(key),
+        );
+      } catch {
+        // Ignore storage access errors cleanly.
+      }
+    }
+  }
+
   return {
     logs,
     latestPlan,
@@ -95,5 +128,6 @@ export const useLearningStore = defineStore('learning', () => {
     removeStudyGuide,
     setLatestPlan,
     toggleWeekDone,
+    clearAllLearningState,
   };
 });

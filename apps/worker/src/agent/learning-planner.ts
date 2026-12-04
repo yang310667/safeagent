@@ -19,8 +19,7 @@ const STUDY_PLAN_INSTRUCTIONS = `你是 SafeAgent 的職業安全衛生「自主
 1. 僅可推薦真實存在的台灣職安法規／指引或下方知識庫清單內之參考資料，不可編造不存在的法規名稱或課程經歷。
 2. 全程使用繁體中文（台灣）。
 3. 每週安排應包含：學習主題、學習目標（objectives）、建議研讀之知識庫或官方來源（recommendedSources）、可帶入 SafeAgent AI 工作台練習的情境提示詞（practicePrompt），以及預估學習時數（estimatedHours）。
-4. 明確標示本計畫為「AI 建議之待執行學習規劃」，不是已完成之課程心得。
-5. 數值格式規定：凡涉及「年份」與「小時」之數值（包含 estimatedHours、訓練年限、複習時數等），一律以整數呈現，不得使用小數點（例如寫 1 小時、2 年，不要寫 1.5 小時或 0.5 年；若不足 1 小時請改用分鐘表示）。`;
+4. 明確標示本計畫為「AI 建議之待執行學習規劃」，不是已完成之課程心得。`;
 
 const STUDY_PLAN_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -63,7 +62,7 @@ const STUDY_PLAN_SCHEMA: Record<string, unknown> = {
           objectives: { type: 'array', items: { type: 'string' } },
           recommendedSources: { type: 'array', items: { type: 'string' } },
           practicePrompt: { type: 'string' },
-          estimatedHours: { type: 'integer' },
+          estimatedHours: { type: 'number' },
         },
       },
     },
@@ -148,8 +147,8 @@ export async function generateAiLearningPlan(
           practicePrompt: item.practicePrompt || '',
           estimatedHours:
             typeof item.estimatedHours === 'number' && item.estimatedHours > 0
-              ? Math.max(1, Math.round(item.estimatedHours))
-              : Math.max(1, Math.round(options.request.weeklyHours)),
+              ? item.estimatedHours
+              : options.request.weeklyHours,
         }))
       : [];
 

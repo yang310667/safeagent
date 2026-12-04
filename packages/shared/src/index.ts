@@ -259,108 +259,6 @@ export interface StudyVisualDiagram {
   mermaidCode: string;
 }
 
-export type StudyPurposeOption =
-  | '證照考試準備'
-  | '學校課程複習'
-  | '工作專業知識'
-  | '初學者入門'
-  | '考前快速複習'
-  | '其他自訂目標';
-
-export type StudyDepthOption = '精簡版' | '標準版' | '詳細版' | '完整考試版';
-
-export type StudyPresentationOption =
-  | '重點比較表'
-  | '流程圖'
-  | '階層關係圖'
-  | '數字必背表'
-  | '知識卡片'
-  | '實際案例'
-  | '翻面記憶卡'
-  | '模擬選擇題'
-  | '是非題'
-  | '情境題';
-
-export type LearnerLevelOption =
-  | '完全沒有基礎'
-  | '具備基礎觀念'
-  | '已經上過相關課程'
-  | '正在準備考試'
-  | '具備實務工作經驗';
-
-export interface StudyWebsiteFeatureFlags {
-  darkMode: boolean;
-  keywordSearch: boolean;
-  progressTracking: boolean;
-  favorites: boolean;
-  wrongAnswerNotebook: boolean;
-  randomQuiz: boolean;
-  examMode: boolean;
-  printFriendly: boolean;
-  pageCitations: boolean;
-}
-
-export interface StudyLabPreferences {
-  purpose: StudyPurposeOption;
-  certificationName: string;
-  examType: string;
-  depth: StudyDepthOption;
-  presentations: StudyPresentationOption[];
-  learnerLevel: LearnerLevelOption;
-  websiteFeatures: StudyWebsiteFeatureFlags;
-}
-
-export interface StudyLabPhase1Analysis {
-  fileName: string;
-  sourceType: StudyMaterialSourceType;
-  totalPages: number;
-  readablePagesCount: number;
-  unreadableOrScannedPages: number[];
-  detectedCategory: KnowledgeCategory;
-  detectedTopics: string[];
-  tableCandidates: string[];
-  diagramCandidates: string[];
-  quizCandidates: string[];
-  numericRuleCandidates: string[];
-  rawTextWithPageMarkers: string;
-}
-
-export interface StudyMandatoryNumberRow {
-  numberValue: string;
-  unit: string;
-  context: string;
-  regulationOrCondition: string;
-  pdfPage: string;
-}
-
-export interface StudyQuizQuestion {
-  id: string;
-  questionType: 'single_choice' | 'true_false' | 'scenario';
-  question: string;
-  options: string[];
-  correctIndex: number;
-  explanation: string;
-  wrongOptionNotes: string;
-  difficulty: '基礎' | '中等' | '進階';
-  category: string;
-  pdfPage: string;
-}
-
-export interface StudyExamModuleItem {
-  id: string;
-  moduleCode: string;
-  moduleName: string;
-  title: string;
-  priorityStars: 1 | 2 | 3;
-  summary: string;
-  keyPoints: string[];
-  conditionOrException?: string;
-  commonConfusion?: string;
-  memoryHook?: string;
-  pdfPage: string;
-  sourceTag: '教材原文' | '白話解析與口訣';
-}
-
 export interface StudyGuideStructurePayload {
   title: string;
   category: KnowledgeCategory;
@@ -370,12 +268,6 @@ export interface StudyGuideStructurePayload {
   sections: StudyGuideSection[];
   flashcards: StudyFlashcard[];
   mnemonics: string[];
-  mandatoryNumbers?: StudyMandatoryNumberRow[];
-  quizQuestions?: StudyQuizQuestion[];
-  examModules?: StudyExamModuleItem[];
-  lawVersionNotice?: string;
-  unreadablePages?: number[];
-  preferences?: StudyLabPreferences;
 }
 
 export type StudyGuideModelChoice = 'gpt-4.1-mini' | 'gpt-4.1';
@@ -387,8 +279,6 @@ export interface StudyGuideGenerateRequest {
   category?: KnowledgeCategory;
   rawText: string;
   model?: StudyGuideModelChoice;
-  preferences?: StudyLabPreferences;
-  unreadablePages?: number[];
 }
 
 export interface StudyGuideDocument extends StudyGuideStructurePayload {

@@ -155,8 +155,6 @@ learningRoutes.post('/learning/study-guide', async (c) => {
           body.sourceType === 'pdf' || body.sourceType === 'docx' ? body.sourceType : 'markdown',
         ...(typeof body.category === 'string' ? { category: body.category as KnowledgeCategory } : {}),
         ...(body.model === 'gpt-4.1-mini' || body.model === 'gpt-4.1' ? { model: body.model } : {}),
-        ...(body.preferences ? { preferences: body.preferences } : {}),
-        ...(Array.isArray(body.unreadablePages) ? { unreadablePages: body.unreadablePages } : {}),
         rawText: body.rawText.trim(),
       },
     });

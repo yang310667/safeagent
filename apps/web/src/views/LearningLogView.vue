@@ -11,6 +11,7 @@ import {
   Loader2,
   NotebookPen,
   Plus,
+  RotateCcw,
   Sparkles,
   Square,
   Trash2,
@@ -43,16 +44,11 @@ const categories: KnowledgeCategory[] = [
 
 const activeLearningTab = ref<'guides' | 'planner' | 'logs'>('guides');
 
-// AI Learning Planner State
-const planGoal = ref('預備 2026 年 12 月職業安全衛生管理員課程，系統性補強職安法規、高處與機械安全及 AI 風險評估應用');
+// AI Learning Planner State (starts blank so user can configure fresh prompt/goal)
+const planGoal = ref('');
 const weeklyHours = ref(5);
 const targetWeeks = ref(4);
-const selectedFocusCategories = ref<KnowledgeCategory[]>([
-  '職業安全衛生法規',
-  '危害辨識',
-  '風險評估',
-  '高處作業',
-]);
+const selectedFocusCategories = ref<KnowledgeCategory[]>([]);
 const isGeneratingPlan = ref(false);
 const planError = ref<string | null>(null);
 
@@ -171,6 +167,20 @@ function handleExportLogsMarkdown(): void {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+function handleResetLearningWorkspace(): void {
+  learningStore.clearAllLearningState();
+  planGoal.value = '';
+  weeklyHours.value = 5;
+  targetWeeks.value = 4;
+  selectedFocusCategories.value = [];
+  planError.value = null;
+  topic.value = '';
+  keyTakeawaysText.value = '';
+  reflection.value = '';
+  referencesText.value = '';
+  logFormError.value = null;
+}
 </script>
 
 <template>
@@ -184,17 +194,26 @@ function handleExportLogsMarkdown(): void {
             <StatusBadge label="主題式複習・圖表教材・心得紀錄" tone="primary" :show-dot="false" />
           </div>
           <p class="text-xs text-[#64748B]">
-            結合 2026/12 職業安全衛生管理員進修目標；請由下方切換學習主題，一次專注一個工具。
+            請依下方頁籤上傳講義教材、自訂學習目標或記錄學習心得，所有條件與暫存皆可隨時清除重設。
           </p>
         </div>
 
-        <div class="flex items-center gap-3 text-xs shrink-0">
+        <div class="flex items-center gap-2.5 text-xs shrink-0">
           <span class="px-2.5 py-1 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#334155]">
             圖表教材 <strong>{{ learningStore.studyGuides.length }}</strong> 份
           </span>
           <span class="px-2.5 py-1 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#334155]">
             心得筆記 <strong>{{ learningStore.logs.length }}</strong> 筆
           </span>
+          <button
+            type="button"
+            data-testid="reset-learning-cache-btn"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#CBD5E1] text-[#475569] hover:text-[#DC2626] hover:border-red-300 hover:bg-red-50 transition-colors cursor-pointer"
+            @click="handleResetLearningWorkspace"
+          >
+            <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>清除暫存並重設</span>
+          </button>
         </div>
       </div>
 
@@ -270,6 +289,7 @@ function handleExportLogsMarkdown(): void {
             v-model="planGoal"
             data-testid="plan-goal-input"
             type="text"
+            placeholder="請輸入學習目標（例如：準備職業安全衛生管理員乙級考試）"
             class="w-full rounded border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[#0F766E] focus:outline-none"
           />
         </div>
