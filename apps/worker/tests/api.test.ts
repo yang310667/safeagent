@@ -794,6 +794,43 @@ describe('SafeAgent Worker API', () => {
                 mermaidCode: 'flowchart TD\n  A["高度 >= 2 公尺"] --> B["架施工架或戴安全帶"]',
               },
             ],
+            examModules: [
+              {
+                id: 'mod-01',
+                moduleCode: '01_concept',
+                moduleName: '01 觀念理解篇',
+                title: '高處作業防墜基準',
+                priorityStars: 3,
+                summary: '高處作業防墜基本架構與定義。',
+                keyPoints: ['高度 2 公尺以上屬高處作業防墜基準'],
+                pdfPage: '第 1 頁',
+                sourceTag: '教材原文',
+              },
+            ],
+            mandatoryNumbers: [
+              {
+                numberValue: '2',
+                unit: '公尺',
+                context: '高度 2 公尺以上作業有墜落之虞應設防護',
+                regulationOrCondition: '設施規則第 281 條',
+                pdfPage: '第 1 頁',
+              },
+            ],
+            quizQuestions: [
+              {
+                id: 'q-1',
+                questionType: 'single_choice',
+                question: '依設施規則第281條，高度幾公尺以上有墜落之虞應設防墜措施？',
+                options: ['1 公尺', '2 公尺', '3 公尺', '5 公尺'],
+                correctIndex: 1,
+                explanation: '第281條明確規範高度在 2 公尺以上處所。',
+                wrongOptionNotes: '不要與 1.5 公尺上下設備混淆。',
+                difficulty: '中等',
+                category: '數字記憶題',
+                pdfPage: '第 1 頁',
+              },
+            ],
+            lawVersionNotice: '以上法規條文請以全國法規資料庫及勞動部最新公告為準。',
             mnemonics: ['二公尺要護欄、母索配安全帶'],
             sections: [
               {
@@ -831,6 +868,25 @@ describe('SafeAgent Worker API', () => {
           sourceType: 'docx',
           model: 'gpt-4.1',
           rawText: '職業安全衛生設施規則第281條規定，高度在2公尺以上之高處作業應有防墜措施與安全帶。',
+          unreadablePages: [4],
+          preferences: {
+            purpose: '證照考試準備',
+            certificationName: '職業安全衛生管理員（乙級技術士）',
+            depth: '完整考試版',
+            presentations: ['重點比較表', '數字必背表', '模擬選擇題'],
+            learnerLevel: '正在準備考試',
+            websiteFeatures: {
+              darkMode: true,
+              keywordSearch: true,
+              progressTracking: true,
+              favorites: true,
+              wrongAnswerNotebook: true,
+              randomQuiz: true,
+              examMode: true,
+              printFriendly: true,
+              pageCitations: true,
+            },
+          },
         }),
       },
       { ...defaultEnv, AGENT_ENABLED: 'true' },
@@ -842,6 +898,9 @@ describe('SafeAgent Worker API', () => {
       model: string;
       comparisonTables: Array<{ title: string }>;
       diagrams: Array<{ mermaidCode: string }>;
+      examModules: Array<{ moduleCode: string }>;
+      mandatoryNumbers: Array<{ numberValue: string; unit: string }>;
+      quizQuestions: Array<{ correctIndex: number }>;
       sections: Array<{ title: string }>;
       flashcards: Array<{ question: string }>;
     };
@@ -849,6 +908,10 @@ describe('SafeAgent Worker API', () => {
     expect(data.model).toBe('gpt-4.1');
     expect(data.comparisonTables).toHaveLength(1);
     expect(data.diagrams).toHaveLength(1);
+    expect(data.examModules).toHaveLength(1);
+    expect(data.mandatoryNumbers[0].numberValue).toBe('2');
+    expect(data.mandatoryNumbers[0].unit).toBe('公尺');
+    expect(data.quizQuestions[0].correctIndex).toBe(1);
     expect(data.sections).toHaveLength(1);
     expect(data.flashcards).toHaveLength(1);
   });
