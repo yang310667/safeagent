@@ -8,7 +8,7 @@ import type {
 } from '@safeagent/shared';
 import { apiClient, type ApiClient } from './api-client';
 
-const LEARNING_PLAN_TIMEOUT_MS = 45000;
+const LEARNING_PLAN_TIMEOUT_MS = 65000;
 
 export interface AiStudyGuideApiResponse extends StudyGuideStructurePayload {
   model: string;

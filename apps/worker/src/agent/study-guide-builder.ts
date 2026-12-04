@@ -111,7 +111,6 @@ const STUDY_GUIDE_SCHEMA: Record<string, unknown> = {
     'mandatoryNumbers',
     'quizQuestions',
     'backgroundAndMetadata',
-    'sections',
     'flashcards',
     'mnemonics',
     'lawVersionNotice',
@@ -290,22 +289,6 @@ const STUDY_GUIDE_SCHEMA: Record<string, unknown> = {
       },
     },
     mnemonics: { type: 'array', items: { type: 'string' } },
-    sections: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['id', 'title', 'summary', 'bulletPoints', 'memoryTip', 'keyTerms'],
-        properties: {
-          id: { type: 'string' },
-          title: { type: 'string' },
-          summary: { type: 'string' },
-          bulletPoints: { type: 'array', items: { type: 'string' } },
-          memoryTip: { type: 'string' },
-          keyTerms: { type: 'array', items: { type: 'string' } },
-        },
-      },
-    },
     flashcards: {
       type: 'array',
       items: {
@@ -433,6 +416,7 @@ export async function generateAiStudyGuide(
       },
     },
     fetchImpl,
+    55000,
   );
 
   const rawOutput = extractOutputText(response);

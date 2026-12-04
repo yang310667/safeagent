@@ -140,11 +140,12 @@ export async function callResponsesApi(
   apiKey: string,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch,
+  timeoutMs = OPENAI_REQUEST_TIMEOUT_MS,
 ): Promise<OpenAIResponsesPayload> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
-  }, OPENAI_REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
 
   try {
     const response = await fetchImpl(OPENAI_RESPONSES_URL, {
