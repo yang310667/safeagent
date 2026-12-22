@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-12-22T15:41:14Z",
+  "laws": [
+    {
+      "pcode": "N0060001",
+      "lawName": "職業安全衛生法",
+      "lawCategory": "行政＞勞動部＞職業安全衛生目",
+      "latestVersionId": "N0060001@2025-12-19",
+      "latestAmendedDate": "2025-12-19",
+      "effectiveStatus": "effective",
+      "articleCount": 61,
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "importedAt": "2026-12-22T15:41:03Z",
+      "reviewStatus": "approved",
+      "file": "N0060001.json"
+    }
+  ]
+}

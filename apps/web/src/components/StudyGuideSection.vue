@@ -3,13 +3,13 @@ import { computed, reactive, ref } from 'vue';
 import type {
   KnowledgeCategory,
   LearnerLevelOption,
-  StudyDepthOption,
   StudyGuideDocument,
   StudyGuideModelChoice,
   StudyLabPhase1Analysis,
   StudyLabPreferences,
   StudyPresentationOption,
   StudyPurposeOption,
+  StudySimplificationLevel,
 } from '@safeagent/shared';
 import {
   AlertTriangle,
@@ -33,11 +33,8 @@ import { requestAiStudyGuide } from '@/services/learning.service';
 import { useLearningStore } from '@/stores/learning';
 import { useSystemStore } from '@/stores/system';
 import { analyzeDocumentForStudyLab, buildPhase1AnalysisFromText } from '@/utils/document-parser';
-import {
-  buildLocalStudyGuide,
-  renderStudyGuideHtml,
-  runStudyQualityReview,
-} from '@/utils/study-guide-builder';
+import { buildLocalStudyGuide, renderStudyGuideHtml, runStudyQualityReview } from '@/utils/study-guide-builder';
+import { repairStudyGuideMermaidDiagrams } from '@safeagent/shared';
 
 defineProps<{
   categories: KnowledgeCategory[];
@@ -74,6 +71,7 @@ const preferences = reactive<StudyLabPreferences>({
   examType: '學術科測驗',
   learnerLevel: '正在準備考試',
   depth: '完整考試版',
+  simplificationLevel: '重點模式',
   presentations: ['定義比較表', '差異比較表', '流程圖', '決策樹', '權責矩陣', '數字必背表', '正誤對照', '模擬測驗'],
   includeFlashcardsAndQuiz: true,
   allowExternalSupplement: false,
@@ -99,11 +97,11 @@ const purposeOptions: StudyPurposeOption[] = [
   '其他自訂目標',
 ];
 
-const depthOptions: Array<{ value: StudyDepthOption; desc: string }> = [
-  { value: '精簡版', desc: '只整理核心觀念與必背條件' },
-  { value: '標準版', desc: '完整重點、比較表與圖解' },
-  { value: '詳細版', desc: '含條件、例外、實務案例與易錯提示' },
-  { value: '完整考試版', desc: '涵蓋考照必備理解架構、數字門檻與實戰測驗' },
+const simplificationOptions: Array<{ value: StudySimplificationLevel; desc: string }> = [
+  { value: '極簡模式', desc: '一句話重點、必背數字與比較表' },
+  { value: '重點模式', desc: '白話解釋、核心觀念、圖表與易錯提醒（預設推薦）' },
+  { value: '完整學習模式', desc: '含適用條件、例外、實務案例與測驗' },
+  { value: '原文參考模式', desc: '同時展開第三層原始條文對照' },
 ];
 
 const presentationOptions: StudyPresentationOption[] = [
@@ -233,25 +231,28 @@ async function runGenerationStage(stage: 'prototypes' | 'full'): Promise<void> {
           preferences: snapshotPrefs,
           unreadablePages: analysis.unreadableOrScannedPages,
         });
+        const normalizedAiResult = repairStudyGuideMermaidDiagrams(aiResult);
         const createdAt = new Date().toISOString();
-        const qualityReport = aiResult.qualityReport ?? runStudyQualityReview(aiResult);
+        const qualityReport = normalizedAiResult.qualityReport ?? runStudyQualityReview(normalizedAiResult);
         generated = {
           id: `guide-${Date.now()}`,
-          title: aiResult.title,
-          category: aiResult.category,
-          overview: aiResult.overview,
+          title: normalizedAiResult.title,
+          category: normalizedAiResult.category,
+          overview: normalizedAiResult.overview,
           generationStage: stage,
-          knowledgeUnits: aiResult.knowledgeUnits ?? [],
-          comparisonTables: aiResult.comparisonTables ?? [],
-          diagrams: aiResult.diagrams ?? [],
-          mandatoryNumbers: aiResult.mandatoryNumbers ?? [],
-          quizQuestions: aiResult.quizQuestions ?? [],
-          backgroundAndMetadata: aiResult.backgroundAndMetadata ?? [],
+          knowledgeUnits: normalizedAiResult.knowledgeUnits ?? [],
+          chapterQuickReview: normalizedAiResult.chapterQuickReview,
+          paragraphAnalyses: normalizedAiResult.paragraphAnalyses,
+          comparisonTables: normalizedAiResult.comparisonTables ?? [],
+          diagrams: normalizedAiResult.diagrams ?? [],
+          mandatoryNumbers: normalizedAiResult.mandatoryNumbers ?? [],
+          quizQuestions: normalizedAiResult.quizQuestions ?? [],
+          backgroundAndMetadata: normalizedAiResult.backgroundAndMetadata ?? [],
           qualityReport,
-          sections: aiResult.sections,
-          flashcards: aiResult.flashcards,
-          mnemonics: aiResult.mnemonics,
-          lawVersionNotice: aiResult.lawVersionNotice,
+          sections: normalizedAiResult.sections,
+          flashcards: normalizedAiResult.flashcards,
+          mnemonics: normalizedAiResult.mnemonics,
+          lawVersionNotice: normalizedAiResult.lawVersionNotice,
           unreadablePages: analysis.unreadableOrScannedPages,
           preferences: snapshotPrefs,
           sourceFileName: analysis.fileName,
@@ -260,7 +261,7 @@ async function runGenerationStage(stage: 'prototypes' | 'full'): Promise<void> {
           model: aiResult.model,
           createdAt,
           htmlContent: renderStudyGuideHtml({
-            ...aiResult,
+            ...normalizedAiResult,
             qualityReport,
             unreadablePages: analysis.unreadableOrScannedPages,
             preferences: snapshotPrefs,
@@ -511,6 +512,9 @@ function handleDeleteGuide(id: string): void {
           <div class="font-semibold text-[#1E293B]">PDF 可讀頁數與主題章節</div>
           <div class="text-[#475569]">共 <strong>{{ phase1Analysis.totalPages }} 頁</strong>（可讀 {{ phase1Analysis.readablePagesCount }} 頁）</div>
           <div class="text-[#64748B]">主題：{{ phase1Analysis.detectedTopics.slice(0, 3).join('、') }}</div>
+          <div v-if="(phase1Analysis.duplicateGroupsDetected ?? 0) > 0" class="text-[11px] text-[#0F766E]">
+            已偵測 {{ phase1Analysis.duplicateGroupsDetected }} 處跨頁重複段落（將自動 MERGE 合併）。
+          </div>
         </div>
 
         <div class="rounded bg-white border border-emerald-200 p-3 space-y-1">
@@ -562,9 +566,13 @@ function handleDeleteGuide(id: string): void {
             </select>
           </div>
           <div class="col-span-3">
-            <label class="block font-semibold text-[#475569] mb-1">4. 整理深度</label>
-            <select v-model="preferences.depth" class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white">
-              <option v-for="d in depthOptions" :key="d.value" :value="d.value">{{ d.value }}</option>
+            <label class="block font-semibold text-[#475569] mb-1">4. 教材精簡程度（推薦重點模式）</label>
+            <select
+              v-model="preferences.simplificationLevel"
+              data-testid="studylab-simplification-select"
+              class="w-full rounded border border-[#CBD5E1] px-2.5 py-2 text-xs bg-white"
+            >
+              <option v-for="s in simplificationOptions" :key="s.value" :value="s.value">{{ s.value }} — {{ s.desc }}</option>
             </select>
           </div>
         </div>

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safeagent.local/schemas/law.schema.json",
+  "title": "SafeAgent Official Law Document Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "pcode",
+    "lawName",
+    "lawCategory",
+    "source",
+    "reviewStatus",
+    "versions",
+    "articles"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "minLength": 1 },
+    "pcode": { "type": "string", "pattern": "^[A-Z][0-9]{7}$" },
+    "lawName": { "type": "string", "minLength": 1 },
+    "lawCategory": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["datasetName", "officialUrl", "openDataUrls", "importedAt", "importMethod"],
+      "properties": {
+        "datasetName": { "type": "string", "minLength": 1 },
+        "officialUrl": { "type": "string", "pattern": "^https://" },
+        "openDataUrls": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^https://" }
+        },
+        "importedAt": { "type": "string", "minLength": 10 },
+        "importMethod": { "type": "string", "enum": ["official_xml", "official_zip", "local_xml"] }
+      }
+    },
+    "reviewStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+    "versions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "versionId",
+          "amendedDate",
+          "effectiveDate",
+          "effectiveStatus",
+          "effectiveNote",
+          "isLatest",
+          "articleCount",
+          "contentHash"
+        ],
+        "properties": {
+          "versionId": { "type": "string", "minLength": 1 },
+          "amendedDate": { "type": "string", "minLength": 4 },
+          "effectiveDate": { "type": ["string", "null"] },
+          "effectiveStatus": { "type": "string", "enum": ["effective", "not_yet_effective", "unknown"] },
+          "effectiveNote": { "type": "string" },
+          "isLatest": { "type": "boolean" },
+          "articleCount": { "type": "integer", "minimum": 1 },
+          "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "articles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "pcode",
+          "lawName",
+          "versionId",
+          "chapter",
+          "articleNo",
+          "articleNoNormalized",
+          "content",
+          "amendedDate",
+          "effectiveDate",
+          "effectiveStatus",
+          "effectiveNote",
+          "sourceUrl",
+          "importedAt",
+          "reviewStatus",
+          "contentHash"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "pcode": { "type": "string", "pattern": "^[A-Z][0-9]{7}$" },
+          "lawName": { "type": "string", "minLength": 1 },
+          "versionId": { "type": "string", "minLength": 1 },
+          "chapter": { "type": "string" },
+          "articleNo": { "type": "string", "minLength": 1 },
+          "articleNoNormalized": { "type": "string", "minLength": 1 },
+          "content": { "type": "string", "minLength": 1 },
+          "amendedDate": { "type": "string", "minLength": 4 },
+          "effectiveDate": { "type": ["string", "null"] },
+          "effectiveStatus": { "type": "string", "enum": ["effective", "not_yet_effective", "unknown"] },
+          "effectiveNote": { "type": "string" },
+          "sourceUrl": { "type": "string", "pattern": "^https://" },
+          "importedAt": { "type": "string", "minLength": 10 },
+          "reviewStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+          "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

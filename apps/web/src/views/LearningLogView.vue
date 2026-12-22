@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import type { KnowledgeCategory, LearningLogEntry, LearningPlanItem } from '@safeagent/shared';
+import {
+  ALL_KNOWLEDGE_CATEGORIES,
+  type KnowledgeCategory,
+  type LearningLogEntry,
+  type LearningPlanItem,
+} from '@safeagent/shared';
 import {
   ArrowRight,
   BookMarked,
@@ -29,18 +34,7 @@ const systemStore = useSystemStore();
 const learningStore = useLearningStore();
 const riskStore = useRiskStore();
 
-const categories: KnowledgeCategory[] = [
-  '職安基礎',
-  '職業安全衛生法規',
-  '危害辨識',
-  '風險評估',
-  '製程安全',
-  '機械安全',
-  '電氣安全',
-  '高處作業',
-  '化學品安全',
-  '智慧工安',
-];
+const categories: KnowledgeCategory[] = [...ALL_KNOWLEDGE_CATEGORIES];
 
 const activeLearningTab = ref<'guides' | 'planner' | 'logs'>('guides');
 

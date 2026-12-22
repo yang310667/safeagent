@@ -22,8 +22,8 @@ export const corsAllowlistMiddleware: MiddlewareHandler<WorkerEnv> = async (c, n
       return c.body(null, 403);
     }
     c.header('Access-Control-Allow-Origin', origin);
-    c.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    c.header('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id');
+    c.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id, X-Admin-Key');
     c.header('Access-Control-Max-Age', '86400');
     c.header('Vary', 'Origin');
     return c.body(null, 204);

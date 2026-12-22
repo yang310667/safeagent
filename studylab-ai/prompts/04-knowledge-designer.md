@@ -1,20 +1,17 @@
-# Module 04：Knowledge Designer（視覺化映射與 12 要素設計）
+# Module 04：Knowledge Designer（V4 三層式設計與每章 30 秒複習）
 
-## 視覺化適配表（禁止全單一格式或濫用時間軸）
-- 名詞定義 -> 定義比較表（`definition_table`）
-- 包含／分類關係 -> 巢狀圖／樹狀圖（`nested_diagram` / `tree_diagram`）
-- 相似觀念 -> 差異比較表（`comparison_table`）
-- 法定義務 -> 權責矩陣（`responsibility_matrix`）
-- 適用條件／例外 -> 條件判斷表（`condition_table`）
-- 作業程序 -> 流程圖（`flowchart`）
-- 多條件判斷 -> 決策樹（`decision_tree`）
-- 因果關係 -> 因果圖（`cause_effect`）
-- 數字與門檻 -> 數字必背表（`number_table`）
-- 實務應用 -> 情境案例（`case_study`）
-- 易錯觀念 -> 正誤比較（`mistake_contrast`）
-- 記憶型知識 -> Flashcard（`flashcard`）
+## 每個知識單元必備結構（Section 4 & 11）
+- `oneLineSummary`：15～40 字一句話重點（不超過一行）。
+- `plainExplanation`：1～3 句精簡白話，解釋為何如此規定。
+- `keyTakeaways`：2～5 個簡短核心重點。
+- `mustMemorize`：搭配條件的必背數字／期限（無則留空）。
+- `comparisonData` / `visualData`：依知識性質擇一最適圖表；若一句話能講清則不強求圖表。
+- `conditions` 與 `exceptions`：必須保留所有法定前提與但書例外，不可因簡化而失真。
+- `detailedExplanation`（第二層）與 `originalText`（第三層預設收合）。
 
-## 證照考試模式建議模組（A–H）
-- A. 觀念理解篇｜B. 法規重點篇｜C. 數字必背篇｜D. 易混淆比較篇
-- E. 流程與情境篇｜F. 模擬測驗篇｜G. 考前快速複習篇｜H. 來源與補充資料（預設收合）
-不得在沒有歷屆題庫依據下自稱「歷屆高頻考點」。
+## 每章結尾強制加入「快速複習區」（Section 9）
+1. **本章一句話總結**
+2. **本章必須理解的觀念（3～5 項）**
+3. **本章必須記憶的數字（條件＋單位表）**
+4. **本章容易搞混的觀念**
+5. **30 秒快速複習**（精煉衝刺，絕不把整章原文再複製貼上！）

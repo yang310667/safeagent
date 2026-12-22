@@ -6,6 +6,9 @@ import type {
   ConfigResponse,
   EvaluationCaseResult,
   EvaluationReportResponse,
+  GuestbookCreateResponse,
+  GuestbookDeleteResponse,
+  GuestbookListResponse,
   HazardCatalogResponse,
   HealthResponse,
   KnowledgeArticle,
@@ -784,6 +787,10 @@ describe('SafeAgent Worker API', () => {
                 secondaryTags: ['MEMORIZATION'],
                 examModule: 'B_REGULATION',
                 learningPriority: 3,
+                oneLineSummary: '高於2公尺應防墜，採安全網者除外。',
+                plainExplanation: '只要高度達2公尺以上且有墜落風險就必須防護，除非已設合格安全網。',
+                keyTakeaways: ['門檻：2 公尺以上', '例外：已設安全網'],
+                mustMemorize: ['2 公尺防墜門檻'],
                 coreConcept: '高度 2 公尺以上高處作業有墜落之虞應設防護，但採安全網措施者除外。',
                 explanation: '先判別高度是否達 2 公尺，再確認有無護欄或替代防護網。',
                 definitions: ['高處作業：高度 2 公尺以上處所'],
@@ -930,7 +937,8 @@ describe('SafeAgent Worker API', () => {
       title: string;
       model: string;
       generationStage: string;
-      knowledgeUnits: Array<{ id: string; category: string }>;
+      knowledgeUnits: Array<{ id: string; category: string; oneLineSummary?: string }>;
+      chapterQuickReview?: { chapterSummaryOneLine: string };
       backgroundAndMetadata: Array<{ title: string }>;
       mandatoryNumbers: Array<{ numberValue: string }>;
       comparisonTables: Array<{ title: string }>;
@@ -945,6 +953,8 @@ describe('SafeAgent Worker API', () => {
     // BACKGROUND unit was cleanly moved out of knowledgeUnits into backgroundAndMetadata!
     expect(data.knowledgeUnits).toHaveLength(1);
     expect(data.knowledgeUnits[0].category).toBe('EXCEPTION');
+    expect(data.knowledgeUnits[0].oneLineSummary).toContain('2公尺');
+    expect(data.chapterQuickReview?.chapterSummaryOneLine.length).toBeGreaterThan(0);
     expect(data.backgroundAndMetadata).toHaveLength(1);
     // Historical year 1974 was filtered out of mandatoryNumbers automatically!
     expect(data.mandatoryNumbers).toHaveLength(1);
@@ -1019,5 +1029,260 @@ describe('SafeAgent Worker API', () => {
     expect(data.reply).toContain('2公尺');
     expect(data.comparisonTable?.title).toBe('高度門檻快速對照');
     expect(data.mermaidCode).toContain('flowchart');
+  });
+
+  it('retrieves newly added labor law, semiconductor, UAV, and risk assessment knowledge with full-text matching', async () => {
+    const allRes = await app.request('/api/knowledge', { method: 'GET' }, defaultEnv);
+    expect(allRes.status).toBe(200);
+    const allData = (await allRes.json()) as KnowledgeSearchResponse;
+    expect(allData.total).toBeGreaterThanOrEqual(30);
+    expect(allData.categories).toContain('勞動法令');
+    expect(allData.categories).toContain('半導體安全');
+    expect(allData.categories).toContain('無人機作業');
+
+    const semiRes = await app.request('/api/knowledge?q=SEMI%20S2', { method: 'GET' }, defaultEnv);
+    const semiData = (await semiRes.json()) as KnowledgeSearchResponse;
+    expect(semiData.items.some((item) => item.id === 'guide-semi-s2-equipment-ehs')).toBe(true);
+
+    const uavRes = await app.request('/api/knowledge?q=400呎&category=無人機作業', { method: 'GET' }, defaultEnv);
+    const uavData = (await uavRes.json()) as KnowledgeSearchResponse;
+    expect(uavData.items.some((item) => item.id === 'reg-remote-drone-management')).toBe(true);
+
+    const laborRes = await app.request('/api/knowledge?q=第59條&category=勞動法令', { method: 'GET' }, defaultEnv);
+    const laborData = (await laborRes.json()) as KnowledgeSearchResponse;
+    expect(laborData.items.some((item) => item.id === 'reg-labor-standards-act')).toBe(true);
+
+    // Full-text markdown check (term present in contentMarkdown)
+    const ccbRes = await app.request('/api/knowledge?q=ccb.osha.gov.tw', { method: 'GET' }, defaultEnv);
+    const ccbData = (await ccbRes.json()) as KnowledgeSearchResponse;
+    expect(ccbData.items.some((item) => item.id === 'guide-ccb-chemical-banding')).toBe(true);
+  });
+
+  it('search_reference_pdfs tool retrieves page-level chunks from attached PDFs with source traceability', () => {
+    const emptyResult = executeSafetyTool(
+      'search_reference_pdfs',
+      JSON.stringify({ query: '矽甲烷' }),
+      'call_pdf_empty',
+      [],
+      [],
+    );
+    expect(emptyResult.traceItem.outputSummary).toContain('未掛載');
+
+    const hitResult = executeSafetyTool(
+      'search_reference_pdfs',
+      JSON.stringify({ query: '矽甲烷 吹掃' }),
+      'call_pdf_hit',
+      [],
+      [
+        {
+          id: 'pdf-1',
+          fileName: 'fab-gas-sop.pdf',
+          pageCount: 15,
+          chunks: [
+            { id: 'p1-c1', pageNumber: 1, text: '目錄與總則說明。' },
+            {
+              id: 'p12-c1',
+              pageNumber: 12,
+              text: '矽甲烷（SiH4）鋼瓶更換前必須執行三次氮氣吹掃並確認氣體偵測器讀值正常。',
+            },
+          ],
+        },
+      ],
+    );
+
+    const parsed = JSON.parse(hitResult.outputJson) as {
+      attachedPdfCount: number;
+      hits: Array<{ fileName: string; pageNumber: number; excerpt: string }>;
+    };
+    expect(parsed.attachedPdfCount).toBe(1);
+    expect(parsed.hits[0].fileName).toBe('fab-gas-sop.pdf');
+    expect(parsed.hits[0].pageNumber).toBe(12);
+    expect(hitResult.sources[0].title).toContain('fab-gas-sop.pdf');
+    expect(hitResult.sources[0].citationSummary).toContain('P.12');
+  });
+
+  it('Guestbook API returns unconfigured state gracefully when GUESTBOOK_DB is not bound', async () => {
+    const listRes = await app.request('/api/guestbook', { method: 'GET' }, defaultEnv);
+    expect(listRes.status).toBe(200);
+    const listData = (await listRes.json()) as GuestbookListResponse;
+    expect(listData.storageMode).toBe('unconfigured');
+    expect(listData.items).toEqual([]);
+    expect(listData.adminDeleteEnabled).toBe(false);
+
+    const postRes = await app.request(
+      '/api/guestbook',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorName: '訪客小明',
+          category: '使用建議',
+          content: '這是一個測試公開留言內容。',
+        }),
+      },
+      defaultEnv,
+    );
+    expect(postRes.status).toBe(503);
+    const err = (await postRes.json()) as ApiErrorResponse;
+    expect(err.error.code).toBe('GUESTBOOK_NOT_CONFIGURED');
+  });
+
+  it('Guestbook API supports D1 create, list, category filter, honeypot check, and admin-key delete without leaking secrets', async () => {
+    type StoredRow = {
+      id: string;
+      author_name: string;
+      affiliation: string;
+      category: string;
+      content: string;
+      created_at: string;
+    };
+    const rows: StoredRow[] = [];
+
+    const mockDb = {
+      prepare(sql: string) {
+        return {
+          bind(...params: unknown[]) {
+            return {
+              async all<T>() {
+                let filtered = [...rows];
+                if (sql.includes('WHERE category = ?')) {
+                  filtered = filtered.filter((r) => r.category === params[0]);
+                }
+                filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
+                return { results: filtered as unknown as T[] };
+              },
+              async first<T>() {
+                if (sql.includes('WHERE author_name = ? AND content = ?')) {
+                  const found = rows.find(
+                    (r) =>
+                      r.author_name === params[0] &&
+                      r.content === params[1] &&
+                      r.created_at >= String(params[2]),
+                  );
+                  return (found ?? null) as unknown as T | null;
+                }
+                return null;
+              },
+              async run() {
+                if (sql.startsWith('INSERT INTO guestbook_messages')) {
+                  rows.push({
+                    id: String(params[0]),
+                    author_name: String(params[1]),
+                    affiliation: String(params[2]),
+                    category: String(params[3]),
+                    content: String(params[4]),
+                    created_at: String(params[5]),
+                  });
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.startsWith('DELETE FROM guestbook_messages')) {
+                  const idx = rows.findIndex((r) => r.id === params[0]);
+                  if (idx >= 0) {
+                    rows.splice(idx, 1);
+                    return { meta: { changes: 1 } };
+                  }
+                  return { meta: { changes: 0 } };
+                }
+                return { meta: { changes: 0 } };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const guestbookEnv = {
+      ...defaultEnv,
+      GUESTBOOK_DB: mockDb,
+      GUESTBOOK_ADMIN_KEY: 'super-secret-admin-key-do-not-leak',
+    };
+
+    // Honeypot rejects spam
+    const spamRes = await app.request(
+      '/api/guestbook',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorName: 'Bot',
+          category: '一般留言',
+          content: 'Spam content here',
+          website: 'https://spam.example.com',
+        }),
+      },
+      guestbookEnv,
+    );
+    expect(spamRes.status).toBe(400);
+
+    // Valid post
+    const createRes = await app.request(
+      '/api/guestbook',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorName: '王同學',
+          affiliation: '交大產安專班',
+          category: '法規補充',
+          content: '半導體 SEMI S2 與高壓氣體法規對照非常清楚實用！',
+        }),
+      },
+      guestbookEnv,
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as GuestbookCreateResponse;
+    expect(created.item.authorName).toBe('王同學');
+
+    // Duplicate check
+    const dupRes = await app.request(
+      '/api/guestbook',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorName: '王同學',
+          affiliation: '交大產安專班',
+          category: '法規補充',
+          content: '半導體 SEMI S2 與高壓氣體法規對照非常清楚實用！',
+        }),
+      },
+      guestbookEnv,
+    );
+    expect(dupRes.status).toBe(429);
+
+    // List check (must not leak GUESTBOOK_ADMIN_KEY)
+    const listRes = await app.request('/api/guestbook?category=法規補充', { method: 'GET' }, guestbookEnv);
+    expect(listRes.status).toBe(200);
+    const listRaw = await listRes.text();
+    expect(listRaw).not.toContain('super-secret-admin-key-do-not-leak');
+    const listData = JSON.parse(listRaw) as GuestbookListResponse;
+    expect(listData.storageMode).toBe('d1');
+    expect(listData.adminDeleteEnabled).toBe(true);
+    expect(listData.total).toBe(1);
+
+    // Wrong admin key rejected
+    const forbiddenRes = await app.request(
+      `/api/guestbook/${created.item.id}`,
+      {
+        method: 'DELETE',
+        headers: { 'X-Admin-Key': 'wrong-key' },
+      },
+      guestbookEnv,
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // Valid admin key deletes message
+    const delRes = await app.request(
+      `/api/guestbook/${created.item.id}`,
+      {
+        method: 'DELETE',
+        headers: { 'X-Admin-Key': 'super-secret-admin-key-do-not-leak' },
+      },
+      guestbookEnv,
+    );
+    expect(delRes.status).toBe(200);
+    const deleted = (await delRes.json()) as GuestbookDeleteResponse;
+    expect(deleted.deletedId).toBe(created.item.id);
+    expect(rows.length).toBe(0);
   });
 });

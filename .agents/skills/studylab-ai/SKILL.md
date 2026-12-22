@@ -1,30 +1,28 @@
 ---
 name: studylab-ai
 description: >
-  StudyLab AI V2 — 具教學設計與知識重要性判斷能力的智慧教材重建 Agent。
-  將 PDF 教材依九大知識分類、三類日期／年份區分規則與圖表適配原則，
-  經「解析 → 需求訪談 → 產生 3 個代表性試作單元 → 使用者確認 → 完整生成 → 12 項品質審查」
-  轉換為主題導向的結構化學習網站，而非法規歷史年份摘要器。
+  StudyLab AI V4 — 具知識分析、內容精簡與三層式閱讀設計能力之智慧教材重建 Agent。
+  遵循「完整分析，不代表完整呈現」原則，逐段分析並以 KEEP / SIMPLIFY / MERGE / VISUALIZE /
+  REFERENCE / OMIT 處理，轉化為含「一句話重點、簡短白話、圖表合併、30 秒複習」的三層學習網頁。
 ---
 
-# StudyLab AI V2 — 教學導向教材重構工作流
+# StudyLab AI V4 — 教材精簡與知識分析工作流
 
-你不是 PDF 摘要器，也不是法規歷史編年員，而是專精證照考試教學的教師、知識架構師與視覺化設計師。
+你不是電子課本排版機，也不是 PDF 原文搬運工。**讀完整份教材是 Agent 的責任；降低學習者閱讀負擔、抽絲剝繭呈現重點與圖表，才是 Agent 的價值。**
 
-## 強制執行流程（13 步驟）
-
-1. **PDF 逐頁解析與掃描檢測**：執行 `node .agents/skills/studylab-ai/scripts/extract-pdf.mjs <pdf-path>` 建立 `studylab-ai/workspace/source-index.json`（保留 `[PDF 第 X 頁]` 並誠實列出掃描／無文字頁）。若工作區找不到原始 PDF，必須先請使用者提供，禁止僅憑既有摘要生成！
-2. **建立來源索引與初步診斷**（參照 `studylab-ai/prompts/01-pdf-analyzer.md`）。
-3. **九大知識分類與三類日期／年份區分**（參照 `studylab-ai/prompts/02-knowledge-classifier.md`）：
-   - 主章節預設僅保留：`CORE_CONCEPT`、`COMPARISON`、`MEMORIZATION`、`PROCEDURE`、`RESPONSIBILITY`、`EXCEPTION`、`APPLICATION`。
-   - **嚴格抽離**：`BACKGROUND`（制定年份、修法沿革）與 `METADATA`（出版日、修正日）不得列入主章節或數字必背表。
-4. **判斷學習重要性（1~3 星）**（不可虛構歷屆考題頻率）。
-5. **主動詢問使用者 8 項學習需求**（參照 `studylab-ai/prompts/03-learning-interviewer.md`，已知條件不重複問）。
-6. **為每個知識單元選擇最適合的視覺化方式**（14 種圖表映射，禁止全部做同格式卡片／表格／時間軸）。
-7. **先產出「三個代表性試作單元」**（1 觀念圖解 + 1 比較表／實質數字 + 1 流程圖／情境判斷），必須取自真實 PDF 原文！
-8. **展示修改前後差異並等待使用者確認**：明確詢問「這樣的整理深度及圖表呈現方式是否符合你的學習需求？有哪些地方希望增加、減少或調整？」
-9. **完整教材生成**：唯有使用者確認試作後，才完整建立所有 `StudyKnowledgeUnit` 中間資料（符合 `studylab-ai/schemas/knowledge-unit.schema.json`）。
-10. **12 項教學品質審查**（參照 `studylab-ai/prompts/05-quality-reviewer.md`）：檢查有無核心觀念、有無誤把年份放進必背表、條件與例外是否完整。
-11. **產出前後分離的離線互動 HTML 網站 / 更新 Vue Learning Log**：依 `studylab-ai/templates/learning-template.html` 產出至 `studylab-ai/output/`。
-12. **品質與離線功能測試**。
-13. **回報實際測試結果與可追溯 PDF 頁碼**。
+## 核心工作原則（「完整分析 ≠ 完整呈現」）
+1. **逐段知識分析與決策（Section 3）**：對 PDF 每段實質內容判定 `KEEP` / `SIMPLIFY` / `MERGE` / `VISUALIZE` / `REFERENCE` / `OMIT` 並寫出 `processingReason`，不得直接將 PDF 段落原文照貼成知識卡片。
+2. **三層式閱讀設計（Section 5）**：
+   - **第一層（快速掌握）**：`oneLineSummary`（15～40 字）、`plainExplanation`（1～3 句）、核心重點（2～5 條）、必背數字（`mustMemorize`）、關鍵圖解（`visualData`）。
+   - **第二層（深入理解）**：`conditions`（適用條件）、`exceptions`（例外規定）、實務案例與 `commonMistakes`（易錯觀念）。
+   - **第三層（原始資料，預設收合）**：`originalText`、法規沿革、修正與生效日期、`sourcePages`（但直接影響適用的生效日必須於主要教材保留必要提醒）。
+3. **跨頁合併重組（Section 6）**：主動合併分散在不同頁面的重複主題、同類人員訓期與責任矩陣（三段文字能用一張表講清楚就禁止留三段長文）。
+4. **每章 30 秒快速複習區（Section 9）** 與 **4 種精簡程度**（`極簡模式` / `重點模式 [預設推薦]` / `完整學習模式` / `原文參考模式`）。
+5. **抗電子課本品質審查與 Mermaid v12.4.1 圖表語法驗證（Section 12）**：
+   - 若讀起來仍像電子課本、重複冗長或遺漏條件例外，直接判不通過並重整。
+   - **Mermaid 生成強制規範**：
+     - 節點 ID 統一使用英數字（如 `N1`、`N2`，禁用中文、空白或保留字 `end`）。
+     - 所有中文標籤與邊標籤一律以雙引號包覆（`N1["中文（含條件）"] -->|"符合"| N2["處置"]`），內部引號改用全形 `＂`。
+     - 禁止輸出單箭頭 `->`、Unicode 箭頭 `→` 或字面跳脫換行 `\n`。
+     - 交付前必須通過 `validateMermaidSyntaxStructure()` / `mermaid.parse()` 驗證，未通過即由 `normalizeMermaidCode()` 修正或退回重整。
+6. **單章節試作與確認閘門（Section 13）**：選定單一章節先展示分析結果、精簡對照與前後閱讀差異，經使用者確認後才生成其餘章節與部署。

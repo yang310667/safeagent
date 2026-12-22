@@ -2,15 +2,20 @@ import {
   calculateRiskGrade,
   formatPreliminaryReportMarkdown,
   isValidRiskScale,
+  STANDARD_HAZARDS,
+  STANDARD_WORK_TYPES,
   type AgentToolName,
   type AgentToolTraceItem,
   type KnowledgeArticle,
   type ReferenceSourceItem,
+  type WorkspacePdfReferencePayload,
 } from '@safeagent/shared';
+import { defaultKnowledgeRepositories } from '../repositories/json-knowledge.repository';
 import {
   searchAccidentCases,
   searchHazards,
   searchKnowledgeArticles,
+  searchReferencePdfChunks,
 } from '../services/knowledge.service';
 
 export interface OpenAIResponsesToolDefinition {
@@ -34,23 +39,68 @@ export const DAY3_AGENT_TOOLS: OpenAIResponsesToolDefinition[] = [
     type: 'function',
     name: 'search_safety_knowledge',
     description:
-      '檢索 SafeAgent 官方職業安全衛生知識庫（含全國法規資料庫條文重點與勞動部職安署公開指引）。引用任何法條或指引前必須先呼叫此工具查證。',
+      '檢索 SafeAgent 官方職業安全衛生、勞動法令、半導體安全、無人機法規與風險評估知識庫（含全國法規資料庫條文重點與官方／國際實務指引）。引用任何法條或指引前必須先呼叫此工具查證。',
     parameters: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
-          description: '搜尋關鍵字，例如：第57條、LOTO、高架作業、2公尺、局限空間、SDS',
+          description:
+            '搜尋關鍵字，例如：第57條、LOTO、高架作業、2公尺、局限空間、SDS、半導體、SEMI S2、特氣、無人機、400呎、勞基法、職災保險、CCB、HAZOP、ISO 45001',
         },
         category: {
           type: 'string',
           description:
-            '知識分類（選填）：職安基礎、職業安全衛生法規、危害辨識、風險評估、製程安全、機械安全、電氣安全、高處作業、化學品安全、智慧工安',
+            '知識分類（選填）：職安基礎、職業安全衛生法規、勞動法令、危害辨識、風險評估、製程安全、半導體安全、機械安全、電氣安全、高處作業、化學品安全、智慧工安、無人機作業',
         },
         type: {
           type: 'string',
           enum: ['regulation', 'guideline'],
           description: '資料類型（選填）：regulation 或 guideline',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'lookup_law_article',
+    description:
+      '依官方法規代碼（pcode，如 N0060001 職業安全衛生法）與精確條號（如 第6條、6、15-1、26）查詢自政府開放 XML 匯入之完整條文原文、修正日期與生效狀態。引用《職業安全衛生法》具體條號前必須先呼叫此工具確認條文存在與生效狀態。',
+    parameters: {
+      type: 'object',
+      properties: {
+        pcode: {
+          type: 'string',
+          description: '全國法規資料庫代碼（預設 N0060001 職業安全衛生法）',
+        },
+        lawName: {
+          type: 'string',
+          description: '法規名稱關鍵字（選填，如：職業安全衛生法）',
+        },
+        articleNo: {
+          type: 'string',
+          description: '欲精確查詢之條號（如：第6條、6、15-1、第22條之1、26、27、37）',
+        },
+        versionId: {
+          type: 'string',
+          description: '指定法規版本編號（選填，未填則查詢最新版本）',
+        },
+      },
+      required: ['articleNo'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'search_reference_pdfs',
+    description:
+      '檢索使用者於工作台額外上傳並掛載之參考 PDF 文件段落（附檔名與頁碼）。當使用者有掛載參考 PDF 時，應呼叫此工具查詢文件內文並標註檔名與頁碼。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: '要在參考 PDF 中搜尋的關鍵字或主題詞（若想先瀏覽開頭摘要可填空字串）',
         },
       },
       required: ['query'],
@@ -85,13 +135,23 @@ export const DAY3_AGENT_TOOLS: OpenAIResponsesToolDefinition[] = [
     type: 'function',
     name: 'identify_hazards',
     description:
-      '依作業情境檢索官方危害類型目錄與風險控制階層（消除/替代、工程控制、行政管理、PPE）及對應法規依據。',
+      '依作業類型（workType）、標準化危害代碼（HAZ-01～HAZ-10）或關鍵字進行結構化危害辨識，回傳作業×設備危害關聯、專業安全規則與必要現場檢查項目、控制階層及經驗證法規依據。',
     parameters: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
-          description: '作業或危害關鍵字，例如：墜落、感電、被夾、化學品、局限空間、倒塌',
+          description: '作業或危害關鍵字，例如：屋頂、墜落、感電、被夾、化學品、局限空間、吊掛、滑倒',
+        },
+        workType: {
+          type: 'string',
+          enum: [...STANDARD_WORK_TYPES],
+          description: '標準化作業類型（選填），依作業情境精準查詢對應危害與必要檢查規則',
+        },
+        hazardId: {
+          type: 'string',
+          enum: STANDARD_HAZARDS.map((h) => h.id),
+          description: '標準化危害分類代碼（選填）：HAZ-01～HAZ-10',
         },
         category: {
           type: 'string',
@@ -222,6 +282,7 @@ export function executeSafetyTool(
   rawArgs: string,
   callId: string,
   customKnowledge: KnowledgeArticle[] = [],
+  referencePdfs: WorkspacePdfReferencePayload[] = [],
 ): ToolExecutionResult {
   const startedAt = Date.now();
   const args = parseArguments(rawArgs);
@@ -244,7 +305,7 @@ export function executeSafetyTool(
       category: item.category,
       summary: item.summary,
       keyPoints: item.keyPoints,
-      contentExcerpt: item.contentMarkdown.slice(0, 600),
+      contentExcerpt: item.contentMarkdown.slice(0, 1500),
       source: item.source,
     }));
     const sources = deduplicateSources(topItems.map((item) => item.source));
@@ -262,6 +323,78 @@ export function executeSafetyTool(
           topItems.length > 0
             ? `檢索到 ${result.total} 筆知識條目（回傳前 ${topItems.length} 筆${broadened ? '，已自動放寬分類篩選' : ''}）`
             : '查無符合條件之知識條目',
+        referenceSources: sources,
+      },
+    };
+  }
+
+  if (toolName === 'search_reference_pdfs') {
+    if (referencePdfs.length === 0) {
+      return {
+        outputJson: JSON.stringify({
+          totalMatched: 0,
+          attachedPdfCount: 0,
+          message: '使用者目前未掛載任何參考 PDF 文件。',
+          hits: [],
+        }),
+        sources: [],
+        traceItem: {
+          id: callId,
+          toolName: 'search_reference_pdfs',
+          executionStatus: 'completed',
+          executionDurationMs: Math.max(1, Date.now() - startedAt),
+          inputSummary,
+          outputSummary: '目前未掛載參考 PDF 文件',
+          referenceSources: [],
+        },
+      };
+    }
+
+    const searchResult = searchReferencePdfChunks(referencePdfs, query, 5);
+    const pagesByFile = new Map<string, Set<number>>();
+    for (const hit of searchResult.hits) {
+      if (!pagesByFile.has(hit.fileName)) {
+        pagesByFile.set(hit.fileName, new Set());
+      }
+      pagesByFile.get(hit.fileName)!.add(hit.pageNumber);
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const sources: ReferenceSourceItem[] = Array.from(pagesByFile.entries()).map(
+      ([fileName, pages]) => {
+        const sortedPages = Array.from(pages).sort((a, b) => a - b);
+        const pageLabel = sortedPages.map((p) => `P.${p}`).join('、');
+        return {
+          title: `使用者參考 PDF：${fileName}`,
+          publisher: '使用者本機掛載 PDF（非官方資料庫）',
+          officialUrl: '',
+          updatedAt: today,
+          citationSummary: `檢索命中頁碼：${pageLabel}（僅供本次個人輔助分析參考）。`,
+        };
+      },
+    );
+
+    return {
+      outputJson: JSON.stringify({
+        attachedPdfCount: referencePdfs.length,
+        totalMatched: searchResult.total,
+        hits: searchResult.hits.map((hit) => ({
+          fileName: hit.fileName,
+          pageNumber: hit.pageNumber,
+          excerpt: hit.excerpt,
+        })),
+      }),
+      sources,
+      traceItem: {
+        id: callId,
+        toolName: 'search_reference_pdfs',
+        executionStatus: 'completed',
+        executionDurationMs: Math.max(1, Date.now() - startedAt),
+        inputSummary,
+        outputSummary:
+          searchResult.hits.length > 0
+            ? `自 ${referencePdfs.length} 份掛載 PDF 檢索到 ${searchResult.hits.length} 個相關段落`
+            : `已檢查 ${referencePdfs.length} 份掛載 PDF，查無符合段落`,
         referenceSources: sources,
       },
     };
@@ -472,4 +605,221 @@ export function executeSafetyTool(
       referenceSources: [],
     },
   };
+}
+
+/**
+ * Phase 1 async tool executor powered by Repository Pattern (supports exact law article lookup,
+ * structured workType/hazardId relations, mandatory safety rules, and RAG knowledge + PDFs).
+ */
+export async function executeSafetyToolAsync(
+  toolName: string,
+  rawArgs: string,
+  callId: string,
+  customKnowledge: KnowledgeArticle[] = [],
+  referencePdfs: WorkspacePdfReferencePayload[] = [],
+): Promise<ToolExecutionResult> {
+  const startedAt = Date.now();
+  const args = parseArguments(rawArgs);
+  const inputSummary = formatInputSummary(args);
+
+  if (toolName === 'lookup_law_article') {
+    const pcode = typeof args.pcode === 'string' && args.pcode.trim() ? args.pcode.trim().toUpperCase() : 'N0060001';
+    const lawName = typeof args.lawName === 'string' && args.lawName.trim() ? args.lawName.trim() : undefined;
+    const articleNo = typeof args.articleNo === 'string' ? args.articleNo.trim() : '';
+    const versionId = typeof args.versionId === 'string' && args.versionId.trim() ? args.versionId.trim() : undefined;
+
+    if (!articleNo) {
+      return {
+        outputJson: JSON.stringify({
+          status: 'INVALID_ARGUMENT',
+          message: 'articleNo 為必填欄位，請提供欲查詢的條號（例如 6、15-1、26）。',
+        }),
+        sources: [],
+        traceItem: {
+          id: callId,
+          toolName: 'lookup_law_article',
+          executionStatus: 'failed',
+          executionDurationMs: Math.max(1, Date.now() - startedAt),
+          inputSummary,
+          outputSummary: '缺少必填條號（articleNo）',
+          referenceSources: [],
+        },
+      };
+    }
+
+    const article = await defaultKnowledgeRepositories.laws.lookupArticle({
+      pcode,
+      lawName,
+      articleNo,
+      versionId,
+    });
+
+    if (!article) {
+      return {
+        outputJson: JSON.stringify({
+          status: 'NOT_FOUND',
+          pcode,
+          articleNo,
+          message: `官方 XML 知識庫查無 ${pcode} 第 ${articleNo} 條原文。資料不足，嚴禁猜測或自行補寫該條文內容。`,
+        }),
+        sources: [],
+        traceItem: {
+          id: callId,
+          toolName: 'lookup_law_article',
+          executionStatus: 'completed',
+          executionDurationMs: Math.max(1, Date.now() - startedAt),
+          inputSummary,
+          outputSummary: `查無 ${pcode} 第 ${articleNo} 條官方條文（已回報資料不足）`,
+          referenceSources: [],
+        },
+      };
+    }
+
+    const source: ReferenceSourceItem = {
+      title: `全國法規資料庫－${article.lawName} ${article.articleNo}（${article.versionId}）`,
+      publisher: '勞動部／法務部全國法規資料庫（官方開放 XML）',
+      officialUrl: article.sourceUrl,
+      updatedAt: article.amendedDate,
+      citationSummary: `${article.chapter ? `${article.chapter}｜` : ''}生效狀態：${article.effectiveStatus}（修正日期 ${article.amendedDate}${article.effectiveDate ? `、生效日期 ${article.effectiveDate}` : ''}）`,
+    };
+
+    return {
+      outputJson: JSON.stringify({
+        status: 'FOUND',
+        article,
+      }),
+      sources: [source],
+      traceItem: {
+        id: callId,
+        toolName: 'lookup_law_article',
+        executionStatus: 'completed',
+        executionDurationMs: Math.max(1, Date.now() - startedAt),
+        inputSummary,
+        outputSummary: `精確命中 ${article.lawName} ${article.articleNo}（${article.versionId}，狀態：${article.effectiveStatus}）`,
+        referenceSources: [source],
+      },
+    };
+  }
+
+  if (toolName === 'search_safety_knowledge') {
+    const baseResult = executeSafetyTool(toolName, rawArgs, callId, customKnowledge, referencePdfs);
+    const query = typeof args.query === 'string' ? args.query.trim() : '';
+    const lawHits = query
+      ? await defaultKnowledgeRepositories.laws.searchArticles({ query, limit: 3 })
+      : [];
+
+    if (lawHits.length === 0) {
+      return baseResult;
+    }
+
+    const baseJson = JSON.parse(baseResult.outputJson) as {
+      totalMatched: number;
+      items: unknown[];
+    };
+    const lawSources: ReferenceSourceItem[] = lawHits.map((art) => ({
+      title: `全國法規資料庫－${art.lawName} ${art.articleNo}（${art.versionId}）`,
+      publisher: '勞動部／法務部全國法規資料庫（官方開放 XML）',
+      officialUrl: art.sourceUrl,
+      updatedAt: art.amendedDate,
+      citationSummary: `${art.chapter ? `${art.chapter}｜` : ''}生效狀態：${art.effectiveStatus}`,
+    }));
+    const mergedSources = deduplicateSources([...baseResult.sources, ...lawSources]);
+
+    return {
+      outputJson: JSON.stringify({
+        ...baseJson,
+        officialLawArticles: lawHits.map((art) => ({
+          id: art.id,
+          pcode: art.pcode,
+          lawName: art.lawName,
+          chapter: art.chapter,
+          articleNo: art.articleNo,
+          effectiveStatus: art.effectiveStatus,
+          amendedDate: art.amendedDate,
+          content: art.content.slice(0, 1200),
+          sourceUrl: art.sourceUrl,
+        })),
+      }),
+      sources: mergedSources,
+      traceItem: {
+        ...baseResult.traceItem,
+        executionDurationMs: Math.max(1, Date.now() - startedAt),
+        outputSummary: `${baseResult.traceItem.outputSummary}；另命中 ${lawHits.length} 條《職業安全衛生法》官方逐條原文`,
+        referenceSources: mergedSources,
+      },
+    };
+  }
+
+  if (toolName === 'identify_hazards') {
+    const query = typeof args.query === 'string' ? args.query : '';
+    const workType = typeof args.workType === 'string' ? args.workType : undefined;
+    const hazardId = typeof args.hazardId === 'string' ? args.hazardId : undefined;
+    const category = typeof args.category === 'string' ? args.category : undefined;
+
+    const legacyResult = executeSafetyTool(
+      'identify_hazards',
+      JSON.stringify({ query, category }),
+      callId,
+      customKnowledge,
+      referencePdfs,
+    );
+    const relations = await defaultKnowledgeRepositories.hazardRelations.listRelations({
+      workType,
+      hazardId,
+      query,
+    });
+    const rules = await defaultKnowledgeRepositories.safetyRules.listRules({
+      workType,
+      hazardId,
+      query,
+    });
+
+    const legacyJson = JSON.parse(legacyResult.outputJson) as {
+      totalMatched: number;
+      items: unknown[];
+    };
+
+    const structuredSources: ReferenceSourceItem[] = [
+      ...relations.map((r) => ({
+        title: r.source.title,
+        publisher: 'SafeAgent 結構化危害關聯庫（已審核）',
+        officialUrl: r.source.officialUrl,
+        updatedAt: r.source.updatedAt,
+        citationSummary: `作業類型「${r.workType}」關聯標準危害：${r.hazardIds.join('、')}`,
+      })),
+      ...rules.map((r) => ({
+        title: r.source.title,
+        publisher: 'SafeAgent 專業安全規則庫（已審核）',
+        officialUrl: r.source.officialUrl,
+        updatedAt: r.source.updatedAt,
+        citationSummary: `規則「${r.title}」（含 ${r.mandatoryChecks.length} 項必要現場檢查）`,
+      })),
+    ];
+    const mergedSources = deduplicateSources([...legacyResult.sources, ...structuredSources]);
+
+    return {
+      outputJson: JSON.stringify({
+        totalMatched: legacyJson.totalMatched + relations.length + rules.length,
+        standardHazardCatalog: STANDARD_HAZARDS,
+        hazardRelations: relations.slice(0, 4),
+        safetyRules: rules.slice(0, 4),
+        legacyHazardCatalog: legacyJson.items,
+      }),
+      sources: mergedSources,
+      traceItem: {
+        id: callId,
+        toolName: 'identify_hazards',
+        executionStatus: 'completed',
+        executionDurationMs: Math.max(1, Date.now() - startedAt),
+        inputSummary,
+        outputSummary:
+          relations.length > 0 || rules.length > 0 || legacyJson.items.length > 0
+            ? `比對到 ${relations.length} 筆作業危害關聯、${rules.length} 條專業檢查規則與 ${legacyJson.items.length} 類危害控制階層`
+            : '查無符合條件之結構化危害關聯與規則（資料不足）',
+        referenceSources: mergedSources,
+      },
+    };
+  }
+
+  return executeSafetyTool(toolName, rawArgs, callId, customKnowledge, referencePdfs);
 }

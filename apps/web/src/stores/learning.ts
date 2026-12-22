@@ -5,6 +5,7 @@ import type {
   LearningPlanResponse,
   StudyGuideDocument,
 } from '@safeagent/shared';
+import { repairStudyGuideMermaidDiagrams } from '@safeagent/shared';
 
 const LOGS_STORAGE_KEY = 'safeagent.learningLogs.v2';
 const PLAN_STORAGE_KEY = 'safeagent.learningPlan.v2';
@@ -53,7 +54,11 @@ export const useLearningStore = defineStore('learning', () => {
     loadJson<LearningPlanResponse | null>(PLAN_STORAGE_KEY, null),
   );
   const completedWeekLabels = ref<string[]>(loadJson<string[]>(CHECKS_STORAGE_KEY, []));
-  const studyGuides = ref<StudyGuideDocument[]>(loadJson<StudyGuideDocument[]>(GUIDES_STORAGE_KEY, []));
+  const studyGuides = ref<StudyGuideDocument[]>(
+    loadJson<StudyGuideDocument[]>(GUIDES_STORAGE_KEY, []).map((guide) =>
+      repairStudyGuideMermaidDiagrams(guide),
+    ),
+  );
 
   function addLog(entry: LearningLogEntry): void {
     logs.value = [entry, ...logs.value];
@@ -66,7 +71,8 @@ export const useLearningStore = defineStore('learning', () => {
   }
 
   function addStudyGuide(guide: StudyGuideDocument): void {
-    studyGuides.value = [guide, ...studyGuides.value];
+    const normalizedGuide = repairStudyGuideMermaidDiagrams(guide);
+    studyGuides.value = [normalizedGuide, ...studyGuides.value];
     saveJson(GUIDES_STORAGE_KEY, studyGuides.value);
   }
 

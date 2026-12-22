@@ -14,6 +14,9 @@ import {
   parseMarkdownOrTextContent,
 } from '@/utils/document-parser';
 import { buildLocalStudyGuide, renderOfflineFlowchartSvg } from '@/utils/study-guide-builder';
+import { normalizeMermaidCode, validateMermaidSyntaxStructure } from '@safeagent/shared';
+import mermaid from 'mermaid';
+import MermaidDiagram from '@/components/MermaidDiagram.vue';
 import KnowledgeView from '@/views/KnowledgeView.vue';
 import LearningLogView from '@/views/LearningLogView.vue';
 
@@ -268,26 +271,32 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
 高度在 2 公尺以上處所作業應設護欄或安全帶，但已設置安全網等防護措施者除外。
 
 [PDF 第 4 頁]
-[警告：本頁未擷取到可讀文字，疑似掃描圖片頁，請人工複查原檔第 4 頁]`;
+# 第四章 跨頁重複講義測試
+第 37 條規定發生死亡災害應於 8 小時內通報勞動檢查機構。
+高度在 2 公尺以上處所作業應設護欄或安全帶，但已設置安全網等防護措施者除外。
+
+[PDF 第 5 頁]
+[警告：本頁未擷取到可讀文字，疑似掃描圖片頁，請人工複查原檔第 5 頁]`;
 
     const analysis = buildPhase1AnalysisFromText({
       fileName: 'osh-law-sample.pdf',
       sourceType: 'pdf',
-      totalPages: 4,
-      readablePagesCount: 3,
-      unreadableOrScannedPages: [4],
+      totalPages: 5,
+      readablePagesCount: 4,
+      unreadableOrScannedPages: [5],
       rawTextWithPageMarkers: rawSample,
     });
 
-    expect(analysis.unreadableOrScannedPages).toEqual([4]);
+    expect(analysis.unreadableOrScannedPages).toEqual([5]);
     expect(analysis.substantiveNumbersFound).toContain('8 小時');
     expect(analysis.substantiveNumbersFound).toContain('2 公尺');
     expect(analysis.historicalBackgroundDatesFiltered.some((d) => d.includes('63 年'))).toBe(true);
     expect(analysis.historicalBackgroundDatesFiltered.some((d) => d.includes('114 年'))).toBe(true);
+    expect(analysis.duplicateGroupsDetected).toBeGreaterThanOrEqual(0);
 
-    // 4. Local builder extracts BACKGROUND into backgroundAndMetadata & keeps only substantive numbers
+    // 4. Local builder merges cross-page duplicate units (Page 3 & Page 4 -> MERGE) and populates V4 3-layer fields
     const guide = buildLocalStudyGuide({
-      title: '職安法規 V2 驗證',
+      title: '職安法規 V4 驗證',
       sourceFileName: 'osh-law-sample.pdf',
       sourceType: 'pdf',
       rawText: rawSample,
@@ -295,14 +304,16 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     expect(guide.backgroundAndMetadata && guide.backgroundAndMetadata.length).toBeGreaterThan(0);
     expect(
       guide.knowledgeUnits?.every(
-        (u) => u.category !== 'BACKGROUND' && u.category !== 'METADATA',
+        (u) => u.category !== 'BACKGROUND' && u.category !== 'METADATA' && Boolean(u.oneLineSummary),
       ),
     ).toBe(true);
+    expect(guide.paragraphAnalyses?.some((p) => p.decision === 'MERGE')).toBe(true);
+    expect(guide.chapterQuickReview?.thirtySecondCramNotes.length).toBeGreaterThan(0);
     expect(guide.mandatoryNumbers?.some((n) => n.numberValue.includes('63'))).toBe(false);
     expect(guide.mandatoryNumbers?.some((n) => n.numberValue === '8' && n.unit === '小時')).toBe(true);
     expect(guide.qualityReport?.passed).toBe(true);
 
-    // 5. UI Flow: Interview -> 3 Prototype Units Preview -> Full Generation
+    // 5. UI Flow: Interview -> 3 Prototype Units Preview -> Full Generation -> 3-Layer Reader
     const wrapper = mount(LearningLogView, {
       global: { plugins: [createAppRouter()] },
     });
@@ -316,7 +327,7 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     const learningStore = useLearningStore();
     expect(learningStore.studyGuides).toHaveLength(0);
     expect(wrapper.find('[data-testid="studylab-phase1-panel"]').exists()).toBe(true);
-    expect(wrapper.get('[data-testid="studylab-phase1-panel"]').text()).toContain('歷史背景年份');
+    expect(wrapper.find('[data-testid="studylab-simplification-select"]').exists()).toBe(true);
 
     // Step 2 -> Generate 3 Prototype Units first (must NOT save full guide yet)
     await wrapper.get('[data-testid="studylab-generate-prototypes-btn"]').trigger('click');
@@ -325,10 +336,76 @@ describe('Custom Knowledge Import & AI Learning Planner', () => {
     expect(wrapper.find('[data-testid="studylab-prototype-review"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="study-knowledge-unit-card"]').length).toBeLessThanOrEqual(3);
 
-    // Confirm prototypes -> triggers Full Build
+    // Confirm prototypes -> triggers Full Build with V4 3-layer cards + Quick Review
     await wrapper.get('[data-testid="studylab-confirm-full-btn"]').trigger('click');
     await flushPromises();
     expect(learningStore.studyGuides).toHaveLength(1);
+    expect(wrapper.find('[data-testid="study-quick-review-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="study-layer3-original"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="study-background-appendix"]').exists()).toBe(true);
+  });
+
+  it('normalizes broken Mermaid v12 syntax, validates via mermaid.parse() before render, and isolates errors cleanly', async () => {
+    const brokenCases = [
+      'flowchart TD\\n  使用者["雇主（含代理人）"] -> 義務[管理措施 (PPE) & [檢查]]',
+      'flowchart TD\n  步驟 1["第 1 項："雇主"義務"] →|符合 (且 >= 3 人)| end["通報 8 小時"]',
+      '```mermaid\nflowchart TD A["起點"] -> B["終點"];\n```',
+    ];
+
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+    for (const raw of brokenCases) {
+      const normalized = normalizeMermaidCode(raw);
+      expect(validateMermaidSyntaxStructure(normalized).valid).toBe(true);
+      await expect(mermaid.parse(normalized)).resolves.toBeTruthy();
+    }
+
+    // Store auto-repairs previously saved broken guides upon initialization
+    localStorage.setItem(
+      'safeagent.studyGuides.v2',
+      JSON.stringify([
+        {
+          id: 'legacy-broken-1',
+          title: '舊版測試教材',
+          category: '職業安全衛生法規',
+          overview: '測試',
+          sourceFileName: 'test.pdf',
+          sourceType: 'pdf',
+          generatedBy: 'local_parser',
+          createdAt: new Date().toISOString(),
+          htmlContent: '<html></html>',
+          diagrams: [
+            {
+              id: 'diag-legacy',
+              title: '舊圖',
+              diagramType: 'flowchart',
+              caption: '',
+              mermaidCode: brokenCases[0],
+            },
+          ],
+          sections: [],
+          flashcards: [],
+          mnemonics: [],
+          lawVersionNotice: '測試提醒',
+        },
+      ]),
+    );
+    setActivePinia(createPinia());
+    const reloadedStore = useLearningStore();
+    expect(reloadedStore.studyGuides[0].diagrams?.[0].mermaidCode).toContain('-->');
+    expect(reloadedStore.studyGuides[0].diagrams?.[0].mermaidCode).not.toContain(' -> ');
+    expect(reloadedStore.studyGuides[0].diagrams?.[0].mermaidCode).not.toContain('\\n');
+    expect(validateMermaidSyntaxStructure(reloadedStore.studyGuides[0].diagrams![0].mermaidCode).valid).toBe(true);
+
+    // Unrecoverable diagram shows explicit error banner via mermaid.parse() without throwing
+    const wrapper = mount(MermaidDiagram, {
+      props: {
+        title: '損壞圖表測試',
+        code: 'sequenceDiagram\n  A ->> ??? INVALID_MERMAID_SYNTAX',
+      },
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="mermaid-error-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="mermaid-raw-fallback"]').exists()).toBe(true);
   });
 });

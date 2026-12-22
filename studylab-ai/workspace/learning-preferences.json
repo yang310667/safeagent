@@ -4,6 +4,7 @@
   "examType": "學術科測驗",
   "learnerLevel": "正在準備考試",
   "depth": "完整考試版",
+  "simplificationLevel": "重點模式",
   "presentations": ["定義比較表", "差異比較表", "決策樹", "權責矩陣", "數字必背表", "正誤對照", "情境案例", "翻面記憶卡", "模擬測驗"],
   "includeFlashcardsAndQuiz": true,
   "allowExternalSupplement": false,

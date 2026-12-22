@@ -1,0 +1,183 @@
+[
+  {
+    "id": "rule-osh-art6-fall-prevention",
+    "title": "高處與屋頂作業防墜必要檢查規則",
+    "workTypes": ["高處與屋頂作業", "營造施工架與開挖作業"],
+    "hazardIds": ["HAZ-01", "HAZ-02"],
+    "triggerConditions": ["作業高度 >= 2 公尺", "屋頂含採光罩或易踏穿材質", "鄰近開口或女兒牆"],
+    "mandatoryChecks": [
+      "確認高度 2 公尺以上工作場所邊緣與開口是否設有護欄、護蓋或安全網",
+      "確認易踏穿屋頂是否鋪設寬度 30 公分以上安全踏板並於下方張掛安全網或堅固格柵",
+      "確認作業人員全程佩戴符合 CNS 標準之全身背負式安全帶與安全帽，並勾掛獨立錨錠點",
+      "確認手工具具備防墜繫繩及下方劃設物體飛落警戒區"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-19"
+    ],
+    "severityGuidance": "墜落為我國重大職災首要致死原因；在未確認護欄、安全網與防踏穿設施前，不得假設為低風險。",
+    "source": {
+      "title": "職業安全衛生法第6條、第19條暨職安署防墜指引",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art6-loto-mechanical",
+    "title": "機械設備維修停機上鎖掛牌（LOTO）必要檢查規則",
+    "workTypes": ["機械設備維修保養", "高處與屋頂作業"],
+    "hazardIds": ["HAZ-04", "HAZ-03"],
+    "triggerConditions": ["進行機械掃除、上油、檢查、修理或調整", "手部接近傳動帶、齒輪、滾筒或葉輪"],
+    "mandatoryChecks": [
+      "確認事前已訂定機械檢修危害防止計畫並使作業人員周知",
+      "確認已停止機械運轉、切斷主電源與氣液壓能量源（不得僅按急停按鈕）",
+      "確認已於隔離點上鎖並懸掛個人標示牌，鎖匙由作業人員親自保管",
+      "確認殘餘能量與慣性轉動完全靜止並完成試啟動確認（Try-out）"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-7"
+    ],
+    "severityGuidance": "機械誤啟動常造成肢體捲入截肢或死亡；若無法確認已完成 LOTO，須列為高優先待補充關鍵條件。",
+    "source": {
+      "title": "職業安全衛生法第6條暨職安署機械停機上鎖宣導",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art6-electrical-safety",
+    "title": "電氣作業停電檢電與漏電防護必要檢查規則",
+    "workTypes": ["電氣設備檢修與配電作業", "機械設備維修保養"],
+    "hazardIds": ["HAZ-03", "HAZ-05"],
+    "triggerConditions": ["接觸配電盤、馬達電源或臨時用電電路", "於金屬容器內或潮濕環境使用電動機具"],
+    "mandatoryChecks": [
+      "優先停電作業並執行斷電、檢電、接地、上鎖掛牌",
+      "確認移動式電動機具及臨時用電電路已裝設感電防止用漏電斷路器",
+      "確認電氣外殼接地良好且絕緣防護具經檢驗合格",
+      "活線或鄰近活線作業須設置絕緣遮蔽並由合格電氣人員執行"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-18"
+    ],
+    "severityGuidance": "感電與電弧灼傷具立即致命性，遇立即危險之虞時依職安法第18條應即停止作業並退避至安全場所。",
+    "source": {
+      "title": "職業安全衛生法第6條、第18條暨感電防治指引",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art10-11-chemical-psm",
+    "title": "危害性化學品標示、分級管理與製程隔離規則",
+    "workTypes": ["化學品與特殊氣體處置"],
+    "hazardIds": ["HAZ-06", "HAZ-05"],
+    "triggerConditions": ["拆裝化學品管線或更換特殊氣體鋼瓶", "處置強酸強鹼、有機溶劑或毒性自燃氣體"],
+    "mandatoryChecks": [
+      "作業前確認容器與管線標示及最新安全資料表（SDS），避免不相容物質誤混",
+      "確認管線或氣體櫃已完成排空、吹掃（Purge）、測漏與閥門上鎖盲封",
+      "確認局部排氣裝置、氣體偵測警報與緊急沖淋洗眼器正常可用",
+      "確認已依職安法第11條執行化學品分級管理（CCB）及達量時依第15條實施製程安全評估"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-10",
+      "N0060001:2025-12-19:art-11",
+      "N0060001:2025-12-19:art-15"
+    ],
+    "severityGuidance": "毒性氣體洩漏或強腐蝕化學品噴濺可能造成多人急性中毒與火災爆炸，須確認工程隔離與急救應變。",
+    "source": {
+      "title": "職業安全衛生法第10、11、15條化學品管理規定",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art6-confined-space",
+    "title": "局限空間先通風、再測定、後作業必要檢查規則",
+    "workTypes": ["局限空間與儲槽作業"],
+    "hazardIds": ["HAZ-07", "HAZ-06", "HAZ-05"],
+    "triggerConditions": ["進入儲槽、污水池、人孔、坑井等通風不良且進出受限場所"],
+    "mandatoryChecks": [
+      "確認已訂定局限空間危害防止計畫並取得進入作業許可",
+      "確認作業前與作業中持續實施機械通風換氣並連續測定氧氣（>=18%）、H2S（<10 ppm）、CO（<35 ppm）與可燃氣體（<30% LEL）",
+      "確認外部設有專責監視人員並備妥正壓式空氣呼吸器、三腳架及救援吊索",
+      "嚴禁未配戴呼吸防護具人員盲目進入槽內搶救"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-18"
+    ],
+    "severityGuidance": "缺氧與硫化氫中毒可在數秒內致昏迷並引發連鎖盲目救援死亡事故，未經實測數據不得進入。",
+    "source": {
+      "title": "職業安全衛生法第6條暨職安署局限空間防護基準",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art16-lifting-and-collapse",
+    "title": "危險性機械吊掛、車輛動線與開挖防崩塌檢查規則",
+    "workTypes": ["吊掛搬運與廠區車輛作業", "營造施工架與開挖作業"],
+    "hazardIds": ["HAZ-09", "HAZ-08", "HAZ-02"],
+    "triggerConditions": ["使用起重機吊掛或堆高機搬運", "露天開挖深度 >= 1.5 公尺或高大模板支撐"],
+    "mandatoryChecks": [
+      "確認達法定容量之起重機具備有效危險性機械檢查合格證（職安法第16條）",
+      "確認操作人員及吊掛人員具合格證照，並於吊舉物下方設置人員淨空管制區",
+      "確認開挖邊坡已設置擋土支撐並由作業主管檢點，防止土石崩塌與構造物倒塌",
+      "確認廠區車輛行駛落實人車分道、限速與倒車引導"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-16",
+      "N0060001:2025-12-19:art-24"
+    ],
+    "severityGuidance": "吊掛物飛落、車輛輾壓與邊坡崩塌屬高致命危害，須嚴格管制進入半徑並確認機械合格證。",
+    "source": {
+      "title": "職業安全衛生法第16條、第24條規定",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rule-osh-art26-27-37-contractor-and-housekeeping",
+    "title": "承攬危害告知、共同作業協議、地面防滑與重大職災通報規則",
+    "workTypes": ["一般廠區與承攬共同作業", "高處與屋頂作業", "無人機空拍與智慧巡檢"],
+    "hazardIds": ["HAZ-10", "HAZ-01", "HAZ-02"],
+    "triggerConditions": ["交付委外承攬或跨團隊共同作業", "廠區通道存在油水雜物或線路跨越"],
+    "mandatoryChecks": [
+      "交付承攬前以書面告知工作環境、危害因素及必要安全衛生措施（職安法第26條）",
+      "共同作業設置協議組織、指定工作場所負責人並落實作業巡視協調（職安法第27條）",
+      "維持工作場所通道暢通、照明充足與地面無油漬積水，預防滑倒及絆倒",
+      "發生死亡、3人以上罹災或1人以上住院之重大職災時，雇主須於 8 小時內通報勞動檢查機構（職安法第37條）"
+    ],
+    "requiredLawArticleIds": [
+      "N0060001:2025-12-19:art-23",
+      "N0060001:2025-12-19:art-26",
+      "N0060001:2025-12-19:art-27",
+      "N0060001:2025-12-19:art-32",
+      "N0060001:2025-12-19:art-37"
+    ],
+    "severityGuidance": "承攬管理失靈與未事前告知危害是跨廠區重大職災常見根本原因，所有委外維修均須納入檢核。",
+    "source": {
+      "title": "職業安全衛生法第23、26、27、32、37條規定",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  }
+]

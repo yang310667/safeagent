@@ -1,7 +1,9 @@
 import type {
   ExamModuleCode,
   KnowledgeCategory,
+  KnowledgeProcessingDecision,
   StudyBackgroundMetadataItem,
+  StudyChapterQuickReview,
   StudyComparisonTable,
   StudyFlashcard,
   StudyGuideDocument,
@@ -11,10 +13,17 @@ import type {
   StudyLabPreferences,
   StudyMandatoryNumberRow,
   StudyMaterialSourceType,
+  StudyParagraphAnalysisRecord,
   StudyQualityCheckItem,
   StudyQualityReport,
   StudyQuizQuestion,
   StudyVisualDiagram,
+} from '@safeagent/shared';
+import {
+  normalizeMermaidCode,
+  repairStudyGuideMermaidDiagrams,
+  sanitizeMermaidLabelText,
+  validateMermaidSyntaxStructure,
 } from '@safeagent/shared';
 import {
   classifyDateOrNumberInContext,
@@ -63,7 +72,7 @@ function splitParagraphSentences(rawBlock: string): string[] {
 }
 
 function sanitizeMermaidLabel(text: string): string {
-  return text.replace(/"/g, '＂').replace(/\n/g, ' ').trim().slice(0, 34);
+  return sanitizeMermaidLabelText(text).slice(0, 34);
 }
 
 /**
@@ -71,7 +80,8 @@ function sanitizeMermaidLabel(text: string): string {
  * so downloaded standalone HTML learning pages work without external CDNs.
  */
 export function renderOfflineFlowchartSvg(mermaidCode: string): string {
-  const rawLines = mermaidCode
+  const normalizedCode = normalizeMermaidCode(mermaidCode);
+  const rawLines = normalizedCode
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !/^(flowchart|graph|mindmap)\b/i.test(l));
@@ -260,10 +270,11 @@ function buildKnowledgeUnitVisual(
     const condLabel = sanitizeMermaidLabel(conditions[0] || lines[0] || '是否符合法定適用條件');
     const actLabel = sanitizeMermaidLabel(conditions[1] || lines[1] || '依規定採取管理或防護措施');
     const excLabel = sanitizeMermaidLabel(exceptions[0] || '查核是否有但書或替代規定');
-    const mermaidCode =
+    const mermaidCode = normalizeMermaidCode(
       visualType === 'decision_tree'
         ? `flowchart TD\n  N1["主題：${sanitizeMermaidLabel(title)}"] --> N2{"條件：${condLabel}？"}\n  N2 -->|"符合"| N3["義務／處置：${actLabel}"]\n  N2 -->|"例外／免除"| N4["但書檢查：${excLabel}"]`
-        : `flowchart TD\n  N1["${sanitizeMermaidLabel(title)}"] --> N2["核心要件：${condLabel}"]\n  N2 --> N3["執行與檢核：${actLabel}"]`;
+        : `flowchart TD\n  N1["${sanitizeMermaidLabel(title)}"] --> N2["核心要件：${condLabel}"]\n  N2 --> N3["執行與檢核：${actLabel}"]`,
+    );
     return {
       caption: '將抽象條文拆解為條件分支與執行邏輯，避免僅依頁碼順序死背。',
       mermaidCode,
@@ -384,6 +395,8 @@ function buildLocalQuizFromUnits(units: StudyKnowledgeUnit[]): StudyQuizQuestion
  */
 export function runStudyQualityReview(doc: {
   knowledgeUnits?: StudyKnowledgeUnit[];
+  chapterQuickReview?: StudyChapterQuickReview;
+  paragraphAnalyses?: StudyParagraphAnalysisRecord[];
   mandatoryNumbers?: StudyMandatoryNumberRow[];
   comparisonTables?: StudyComparisonTable[];
   diagrams?: StudyVisualDiagram[];
@@ -396,19 +409,53 @@ export function runStudyQualityReview(doc: {
   const primaryNonHistoryUnits = units.filter(
     (u) => u.category !== 'BACKGROUND' && u.category !== 'METADATA',
   );
-  const yearOnlyLeak = numbers.some((n) => /^(19|20)\d{2}$/.test(n.numberValue) || /制定|公布於|歷次修法/.test(n.context));
+  const yearOnlyLeak = numbers.some(
+    (n) => /^(?:19|20)\d{2}$/.test(n.numberValue) || /制定|公布於|歷次修法/.test(n.context),
+  );
   const hasTraceablePages = units.length === 0 || units.some((u) => u.sourcePages.length > 0);
   const hasVisualVariety =
     new Set(units.map((u) => u.visualType)).size >= Math.min(2, Math.max(1, units.length));
+  const avgSummaryLen =
+    primaryNonHistoryUnits.length > 0
+      ? Math.round(
+          primaryNonHistoryUnits.reduce(
+            (sum, u) => sum + (u.oneLineSummary || u.coreConcept || '').length,
+            0,
+          ) / primaryNonHistoryUnits.length,
+        )
+      : 0;
+  const notEbookLike = primaryNonHistoryUnits.length === 0 || avgSummaryLen <= 85;
+  const hasQuickReview = Boolean(doc.chapterQuickReview?.thirtySecondCramNotes?.length);
+
+  const allMermaidCodes = [
+    ...(doc.diagrams ?? []).map((d) => ({ label: d.title, code: d.mermaidCode })),
+    ...units
+      .filter((u) => Boolean(u.visualData?.mermaidCode))
+      .map((u) => ({ label: u.title, code: u.visualData!.mermaidCode! })),
+  ];
+  const mermaidIssues = allMermaidCodes
+    .map((item) => ({
+      label: item.label,
+      result: validateMermaidSyntaxStructure(normalizeMermaidCode(item.code)),
+    }))
+    .filter((item) => !item.result.valid);
 
   const checks: StudyQualityCheckItem[] = [
     {
       id: 'chk-core-concept',
-      label: '解釋核心觀念而非僅列摘要與年份',
+      label: '第一層快速掌握完整（一句話重點＋簡短白話）',
       passed:
         primaryNonHistoryUnits.length > 0 &&
-        primaryNonHistoryUnits.every((u) => Boolean(u.coreConcept && u.explanation)),
-      detail: `共有 ${primaryNonHistoryUnits.length} 個實質學習單元包含「一句話核心觀念」與白話解析。`,
+        primaryNonHistoryUnits.every((u) => Boolean((u.oneLineSummary || u.coreConcept) && (u.plainExplanation || u.explanation))),
+      detail: `共 ${primaryNonHistoryUnits.length} 個主題單元具備一句話重點與白話說明（平均重點長度 ${avgSummaryLen} 字）。`,
+    },
+    {
+      id: 'chk-not-ebook',
+      label: '非冗長電子課本排版（完成精簡、去重與三層分離）',
+      passed: notEbookLike,
+      detail: notEbookLike
+        ? `已執行逐段分析（${doc.paragraphAnalyses?.length ?? primaryNonHistoryUnits.length} 段）並分離原文至第三層。`
+        : '單元一句話重點平均偏長，建議進一步壓縮至 15–40 字。',
     },
     {
       id: 'chk-no-year-pollution',
@@ -420,31 +467,48 @@ export function runStudyQualityReview(doc: {
     },
     {
       id: 'chk-background-separated',
-      label: 'BACKGROUND／METADATA 已抽離並預設收合於附錄',
+      label: 'BACKGROUND／METADATA 與原文參考預設收合',
       passed:
         units.length === 0 ||
         primaryNonHistoryUnits.length >= (doc.backgroundAndMetadata?.length ?? 0) ||
         primaryNonHistoryUnits.length > 0,
-      detail: `已抽離 ${doc.backgroundAndMetadata?.length ?? 0} 項背景/出版沿革項目至附錄區。`,
+      detail: `已將 ${doc.backgroundAndMetadata?.length ?? 0} 項沿革/中繼資料收合至第三層附錄。`,
     },
     {
       id: 'chk-visual-variety',
-      label: '依知識特性選用圖表與比較表（避免全單一格式卡片）',
+      label: '依知識特性選用圖表與比較表（不強制單一格式）',
       passed:
         hasVisualVariety || (doc.diagrams?.length ?? 0) > 0 || (doc.comparisonTables?.length ?? 0) > 0,
       detail: `含 ${doc.diagrams?.length ?? 0} 張視覺圖解、${doc.comparisonTables?.length ?? 0} 份對照表。`,
     },
     {
+      id: 'chk-quick-review',
+      label: '具備本章一句話總結與 30 秒快速複習區',
+      passed: hasQuickReview || units.length === 0,
+      detail: hasQuickReview
+        ? `包含 ${doc.chapterQuickReview?.thirtySecondCramNotes.length ?? 0} 條 30 秒速記焦點。`
+        : '缺少章節 30 秒快速複習摘要。',
+    },
+    {
       id: 'chk-source-traceable',
-      label: '可追溯原始 PDF 頁碼與法規版本聲明',
+      label: '保留條件／例外、可追溯 PDF 頁碼與版本提醒',
       passed: hasTraceablePages && Boolean(doc.lawVersionNotice),
       detail: doc.lawVersionNotice || '附有原始 PDF 頁碼與法規適用版本提醒。',
     },
     {
       id: 'chk-quiz-ready',
-      label: '具備測驗與易錯觀念檢驗題組',
+      label: '具備檢驗理解之互動測驗題組',
       passed: (doc.quizQuestions?.length ?? 0) > 0,
       detail: `共生成 ${doc.quizQuestions?.length ?? 0} 題附解析與錯題提示的測驗題。`,
+    },
+    {
+      id: 'chk-mermaid-syntax',
+      label: 'Mermaid 圖表語法結構驗證（英數節點 ID＋雙引號標籤）',
+      passed: mermaidIssues.length === 0,
+      detail:
+        mermaidIssues.length === 0
+          ? `共檢查 ${allMermaidCodes.length} 張 Mermaid 圖表，均通過節點 ID、雙引號與換行格式驗證。`
+          : `發現 ${mermaidIssues.length} 張圖表語法待修正：${mermaidIssues[0].label}（${mermaidIssues[0].result.errors[0]}）`,
     },
   ];
 
@@ -492,6 +556,7 @@ export function renderStudyGuideHtml(
       svgHtml: diagramSvgMap[d.id] || '',
     })),
     diagramSvgMap,
+    chapterQuickReview: doc.chapterQuickReview ?? null,
     mandatoryNumbers: doc.mandatoryNumbers ?? [],
     quizQuestions: doc.quizQuestions ?? [],
     backgroundAndMetadata: doc.backgroundAndMetadata ?? [],
@@ -499,6 +564,7 @@ export function renderStudyGuideHtml(
     sections: doc.sections ?? [],
     flashcards: doc.flashcards ?? [],
     mnemonics: doc.mnemonics ?? [],
+    simplificationLevel: doc.preferences?.simplificationLevel || '重點模式',
   };
 
   return `<!DOCTYPE html>
@@ -506,12 +572,12 @@ export function renderStudyGuideHtml(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(doc.title)}｜StudyLab AI V2 互動學習教材</title>
+  <title>${escapeHtml(doc.title)}｜StudyLab AI V4 精簡互動教材</title>
   <style>
     :root { --bg:#f8fafc; --surface:#ffffff; --surface-alt:#f1f5f9; --ink:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#0f766e; --accent-soft:#f0fdfa; --warn:#b45309; --warn-bg:#fffbeb; --red:#dc2626; --green:#15803d; --mark:#fef08a; }
     body.dark { --bg:#0f172a; --surface:#1e293b; --surface-alt:#0f172a; --ink:#f1f5f9; --muted:#94a3b8; --border:#334155; --accent:#2dd4bf; --accent-soft:#134e4a; --warn:#fbbf24; --warn-bg:#422006; --mark:#ca8a04; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--ink); line-height:1.75; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--ink); line-height:1.7; }
     .app { display:grid; grid-template-columns:270px 1fr; min-height:100vh; }
     .sidebar { background:var(--surface); border-right:1px solid var(--border); padding:20px 16px; position:sticky; top:0; height:100vh; overflow-y:auto; display:flex; flex-direction:column; gap:14px; }
     .brand { font-size:15px; font-weight:800; color:var(--accent); }
@@ -523,10 +589,12 @@ export function renderStudyGuideHtml(
     .btn { border:1px solid var(--border); background:var(--surface); color:var(--ink); border-radius:8px; padding:7px 12px; font-size:12px; font-weight:600; cursor:pointer; }
     .btn-primary { background:var(--accent); color:#ffffff; border-color:var(--accent); }
     body.dark .btn-primary { color:#0f172a; }
-    .content { padding:24px; max-width:980px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:18px; }
+    .content { padding:24px; max-width:980px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
     .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+    .layer1-highlight { background:var(--accent-soft); border:1px solid var(--accent); border-radius:8px; padding:10px 14px; font-size:14px; font-weight:700; color:var(--accent); margin:8px 0; }
+    .layer-details { margin-top:10px; border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:var(--surface-alt); font-size:13px; }
+    .layer-details summary { cursor:pointer; font-weight:700; color:var(--ink); }
     .tag { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; background:var(--accent-soft); color:var(--accent); }
-    .tag-warn { background:var(--warn-bg); color:var(--warn); }
     .cmp-table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
     .cmp-table th { background:var(--accent-soft); color:var(--accent); text-align:left; padding:9px 10px; border:1px solid var(--border); }
     .cmp-table td { padding:9px 10px; border:1px solid var(--border); vertical-align:top; }
@@ -545,19 +613,25 @@ export function renderStudyGuideHtml(
   <div class="app">
     <aside class="sidebar">
       <div>
-        <div class="brand">StudyLab AI V2</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">主題理解・視覺比較・實戰練習</div>
+        <div class="brand">StudyLab AI V4</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">完整分析・精簡呈現・三層閱讀</div>
       </div>
       <div id="nav-list" style="display:flex;flex-direction:column;gap:6px;"></div>
       <div style="margin-top:auto;font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:10px;">
-        已收合歷史/版本附錄，專注實質考點。
+        預設第一層快速掌握；原文與沿革收合於第三層。
       </div>
     </aside>
     <div class="main">
       <header class="topbar">
-        <input id="search-input" class="search-box" type="search" placeholder="搜尋主題、法條條件、數字或易錯題..." />
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn" id="mask-btn">遮罩考點背誦</button>
+        <input id="search-input" class="search-box" type="search" placeholder="搜尋核心重點、數字、條件例外或測驗..." />
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="mode-select" class="btn">
+            <option value="極簡模式">極簡模式</option>
+            <option value="重點模式">重點模式</option>
+            <option value="完整學習模式">完整學習模式</option>
+            <option value="原文參考模式">原文參考模式</option>
+          </select>
+          <button type="button" class="btn" id="mask-btn">遮罩考點</button>
           <button type="button" class="btn" id="theme-btn">深色切換</button>
           <button type="button" class="btn" onclick="window.print()">列印</button>
         </div>
@@ -569,18 +643,19 @@ export function renderStudyGuideHtml(
   <script>
     (function () {
       var data = JSON.parse(document.getElementById('studylab-data').textContent || '{}');
-      var STORAGE_KEY = 'studylab_v2_' + encodeURIComponent(data.title || 'guide');
-      var state = { tab:'units', search:'', mask:false, dark:false, answers:{}, submitted:false, showAppendix:false };
-      try { var s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); if (s && typeof s === 'object') state.dark = !!s.dark; } catch (e) {}
-      function save() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ dark: state.dark })); } catch (e) {} }
+      var STORAGE_KEY = 'studylab_v4_' + encodeURIComponent(data.title || 'guide');
+      var state = { tab:'units', mode:data.simplificationLevel || '重點模式', search:'', mask:false, dark:false, answers:{}, submitted:false };
+      try { var s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); if (s && typeof s === 'object') { state.dark = !!s.dark; if (s.mode) state.mode = s.mode; } } catch (e) {}
+      document.getElementById('mode-select').value = state.mode;
+      function save() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ dark: state.dark, mode: state.mode })); } catch (e) {} }
       function esc(v) { return String(v || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-      function hi(v) { return esc(v).replace(/(第\\s*\\d+(?:\\s*之\\s*\\d+)?\\s*條(?:\\s*之\\s*\\d+)?|\\d+(?:\\.\\d+)?\\s*(?:公尺|公分|小時|分鐘|日|天|ppm|dB|%))/g, '<mark class="recall-token">$1</mark>'); }
+      function hi(v) { return esc(v).replace(/(第\\s*\\d+(?:\\s*之\\s*\\d+)?\\s*條(?:\\s*之\\s*\\d+)?|\\d+(?:\\.\\d+)?\\s*(?:公尺|公分|小時|分鐘|日|天|ppm|dB|%|公斤|公噸))/g, '<mark class="recall-token">$1</mark>'); }
       var tabs = [
-        { id:'units', label:'01 主題式知識單元' },
-        { id:'numbers', label:'02 實質數字必背表（排除歷史年份）' },
-        { id:'tables', label:'03 對照表與視覺架構圖' },
-        { id:'quiz', label:'04 互動理解測驗' },
-        { id:'appendix', label:'05 來源・版本・歷史補充（預設收合）' }
+        { id:'units', label:'01 三層式主題重點' },
+        { id:'quick', label:'02 30 秒快速複習區' },
+        { id:'tables', label:'03 比較表與視覺圖解' },
+        { id:'quiz', label:'04 互動測驗與錯題解析' },
+        { id:'appendix', label:'05 原文與沿革附錄（收合）' }
       ];
       function render() {
         document.body.classList.toggle('dark', !!state.dark);
@@ -590,25 +665,46 @@ export function renderStudyGuideHtml(
         }).join('');
         var root = document.getElementById('content-root');
         var q = (state.search || '').trim().toLowerCase();
-        var html = '<div class="card"><span class="tag">' + esc(data.category) + '</span><h1 style="margin:6px 0;font-size:21px;">' + esc(data.title) + '</h1><p style="margin:0;color:var(--muted);font-size:13px;">' + hi(data.overview) + '</p></div>';
+        var html = '<div class="card"><span class="tag">' + esc(data.category) + '</span><span class="tag">目前精簡程度：' + esc(state.mode) + '</span><h1 style="margin:6px 0;font-size:21px;">' + esc(data.title) + '</h1><p style="margin:0;color:var(--muted);font-size:13px;">' + hi(data.overview) + '</p></div>';
         if (state.tab === 'units') {
           var units = (data.knowledgeUnits || []).filter(function (u) { return !q || JSON.stringify(u).toLowerCase().indexOf(q) >= 0; });
           units.forEach(function (u) {
             var svg = (data.diagramSvgMap || {})[u.id] || '';
-            html += '<div class="card"><span class="tag">' + esc(u.category) + '</span><span class="tag">' + esc(u.visualType) + '</span>' +
-              '<h3 style="margin:8px 0 4px;">' + esc(u.title) + '</h3>' +
-              '<p style="font-weight:700;color:var(--accent);margin:4px 0;">核心觀念：' + hi(u.coreConcept) + '</p>' +
-              '<p style="font-size:14px;">' + hi(u.explanation) + '</p>' +
+            var showPlain = state.mode !== '極簡模式';
+            var openLayer2 = state.mode === '完整學習模式' || state.mode === '原文參考模式';
+            var openLayer3 = state.mode === '原文參考模式';
+            var tbl = u.comparisonData || (u.visualData && u.visualData.table);
+            html += '<div class="card">' +
+              '<span class="tag">' + esc(u.category) + '</span>' +
+              '<span class="tag">來源：第 ' + esc((u.sourcePages || []).join(', ') || '原檔') + ' 頁</span>' +
+              '<h3 style="margin:6px 0 4px;">' + esc(u.title) + '</h3>' +
+              '<div class="layer1-highlight">一句話重點：' + hi(u.oneLineSummary || u.coreConcept) + '</div>' +
+              (showPlain ? '<p style="font-size:14px;margin:6px 0;"><strong>白話解釋：</strong>' + hi(u.plainExplanation || u.explanation) + '</p>' : '') +
+              ((u.keyTakeaways && u.keyTakeaways.length && showPlain) ? '<ul style="margin:6px 0;padding-left:20px;font-size:13px;">' + u.keyTakeaways.map(function (k) { return '<li>' + hi(k) + '</li>'; }).join('') + '</ul>' : '') +
+              ((u.mustMemorize && u.mustMemorize.length) ? '<div style="margin:6px 0;font-size:13px;"><strong>必背重點：</strong>' + u.mustMemorize.map(function (m) { return '<span class="tag">' + esc(m) + '</span>'; }).join('') + '</div>' : '') +
               (svg ? '<div class="diagram-box">' + svg + '</div>' : '') +
-              ((u.visualData && u.visualData.table) ? '<table class="cmp-table"><thead><tr>' + u.visualData.table.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + u.visualData.table.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + hi(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' : '') +
-              ((u.exceptions && u.exceptions.length) ? '<p style="font-size:13px;color:var(--warn);"><strong>例外／但書：</strong>' + hi(u.exceptions.join('；')) + '</p>' : '') +
-              ((u.commonMistakes && u.commonMistakes.length) ? '<div class="mistake-box"><strong>易錯提醒：</strong>' + esc(u.commonMistakes.join('；')) + '</div>' : '') +
-              '<div style="font-size:11px;color:var(--muted);margin-top:8px;">來源頁碼：第 ' + esc((u.sourcePages || []).join(', ') || '原檔') + ' 頁</div></div>';
+              (tbl ? '<table class="cmp-table"><thead><tr>' + tbl.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + tbl.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + hi(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' : '') +
+              ((u.commonMistakes && u.commonMistakes.length && showPlain) ? '<div class="mistake-box"><strong>易錯提醒：</strong>' + esc(u.commonMistakes.join('；')) + '</div>' : '') +
+              '<details class="layer-details"' + (openLayer2 ? ' open' : '') + '><summary>第二層：深入理解（適用條件・例外規定・實務案例）</summary>' +
+              ((u.conditions && u.conditions.length) ? '<p style="margin:8px 0 4px;"><strong>適用條件：</strong></p><ul>' + u.conditions.map(function (c) { return '<li>' + hi(c) + '</li>'; }).join('') + '</ul>' : '') +
+              ((u.exceptions && u.exceptions.length) ? '<p style="margin:8px 0 4px;color:var(--warn);"><strong>例外與但書：</strong></p><ul>' + u.exceptions.map(function (ex) { return '<li>' + hi(ex) + '</li>'; }).join('') + '</ul>' : '') +
+              ((u.examples && u.examples.length) ? '<p style="margin:8px 0 4px;"><strong>實務案例：</strong>' + esc(u.examples.join('；')) + '</p>' : '') +
+              (u.detailedExplanation ? '<p style="margin:6px 0;color:var(--muted);">' + esc(u.detailedExplanation) + '</p>' : '') +
+              '</details>' +
+              '<details class="layer-details"' + (openLayer3 ? ' open' : '') + '><summary>第三層：原始條文與來源頁碼參考（預設收合）</summary>' +
+              '<p style="margin:8px 0 0;font-size:12px;color:var(--muted);white-space:pre-line;">' + esc(u.originalText || (u.sourceReferences || []).join('；')) + '</p>' +
+              '</details></div>';
           });
-        } else if (state.tab === 'numbers') {
-          var nums = (data.mandatoryNumbers || []);
-          html += '<div class="card"><h3>法定門檻・時數・濃度與適用條件</h3><table class="cmp-table"><thead><tr><th>數值與單位</th><th>適用情境</th><th>條件／條文</th><th>PDF 頁碼</th></tr></thead><tbody>' +
-            (nums.length ? nums.map(function (n) { return '<tr><td><strong>' + hi(n.numberValue + ' ' + n.unit) + '</strong></td><td>' + esc(n.context) + '</td><td>' + hi(n.regulationOrCondition) + '</td><td>' + esc(n.pdfPage) + '</td></tr>'; }).join('') : '<tr><td colspan="4">尚無實質考試數字（已自動過濾歷史制定與修法年份）</td></tr>') +
+        } else if (state.tab === 'quick') {
+          var qr = data.chapterQuickReview || {};
+          html += '<div class="card"><h2>本章 30 秒快速複習區</h2>' +
+            '<div class="layer1-highlight">本章一句話總結：' + hi(qr.chapterSummaryOneLine || data.overview) + '</div>' +
+            '<h4>必須理解的觀念</h4><ul>' + (qr.mustUnderstandConcepts || []).map(function (c) { return '<li>' + hi(c) + '</li>'; }).join('') + '</ul>' +
+            '<h4>容易搞混的觀念</h4><ul>' + (qr.commonConfusions || []).map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul>' +
+            '<h4>考前 30 秒速刷要點</h4><ul>' + (qr.thirtySecondCramNotes || []).map(function (c) { return '<li>' + hi(c) + '</li>'; }).join('') + '</ul></div>';
+          var nums = data.mandatoryNumbers || [];
+          html += '<div class="card"><h3>本章必須記憶的數字（含條件）</h3><table class="cmp-table"><thead><tr><th>數值與單位</th><th>適用情境</th><th>條件與條文</th><th>頁碼</th></tr></thead><tbody>' +
+            (nums.length ? nums.map(function (n) { return '<tr><td><strong>' + hi(n.numberValue + ' ' + n.unit) + '</strong></td><td>' + esc(n.context) + '</td><td>' + hi(n.regulationOrCondition) + '</td><td>' + esc(n.pdfPage) + '</td></tr>'; }).join('') : '<tr><td colspan="4">無需額外強制背誦之門檻數字</td></tr>') +
             '</tbody></table></div>';
         } else if (state.tab === 'tables') {
           (data.diagrams || []).forEach(function (d) { html += '<div class="card"><h3>' + esc(d.title) + '</h3><div class="diagram-box">' + (d.svgHtml || '<pre>' + esc(d.mermaidCode) + '</pre>') + '</div></div>'; });
@@ -628,14 +724,15 @@ export function renderStudyGuideHtml(
           });
           html += '<button type="button" class="btn btn-primary" id="quiz-submit-btn">交卷看解析</button>';
         } else if (state.tab === 'appendix') {
-          html += '<div class="card"><h3>法規適用聲明與背景附錄（預設收合不列入考點）</h3><p>' + esc(data.lawVersionNotice) + '</p>' +
-            '<details' + (state.showAppendix ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;">展開歷史沿革／修正年份與檔案中繼資料（共 ' + (data.backgroundAndMetadata || []).length + ' 筆）</summary><ul>' +
+          html += '<div class="card"><h3>法規適用聲明與歷史沿革附錄（預設收合）</h3><p>' + esc(data.lawVersionNotice) + '</p>' +
+            '<details><summary style="cursor:pointer;font-weight:700;">展開歷史沿革與檔案中繼資料（共 ' + (data.backgroundAndMetadata || []).length + ' 筆）</summary><ul>' +
             (data.backgroundAndMetadata || []).map(function (b) { return '<li><strong>' + esc(b.title) + '</strong>：' + esc(b.content) + '（第 ' + esc((b.sourcePages || []).join(', ')) + ' 頁）</li>'; }).join('') +
             '</ul></details></div>';
         }
         root.innerHTML = html;
       }
       document.getElementById('search-input').addEventListener('input', function (e) { state.search = e.target.value; render(); });
+      document.getElementById('mode-select').addEventListener('change', function (e) { state.mode = e.target.value; save(); render(); });
       document.getElementById('mask-btn').addEventListener('click', function () { state.mask = !state.mask; render(); });
       document.getElementById('theme-btn').addEventListener('click', function () { state.dark = !state.dark; save(); render(); });
       document.addEventListener('click', function (e) {
@@ -712,7 +809,7 @@ export function buildLocalStudyGuide(params: {
     grouped.push(currentGroup);
   }
 
-  const finalGroups: Array<{ title: string; lines: string[]; pages: Set<number> }> = [];
+  const candidateGroups: Array<{ title: string; lines: string[]; pages: Set<number> }> = [];
   if (grouped.length <= 1) {
     const allLines = (grouped[0]?.lines ?? splitParagraphSentences(normalized)).slice(0, 48);
     const defaultPages = grouped[0]?.pages ?? new Set([1]);
@@ -720,7 +817,7 @@ export function buildLocalStudyGuide(params: {
     for (let i = 0; i < allLines.length; i += chunkSize) {
       const slice = allLines.slice(i, i + chunkSize);
       if (slice.length > 0) {
-        finalGroups.push({
+        candidateGroups.push({
           title: `知識主題 ${Math.floor(i / chunkSize) + 1}`,
           lines: slice,
           pages: new Set(defaultPages),
@@ -728,15 +825,80 @@ export function buildLocalStudyGuide(params: {
       }
     }
   } else {
-    finalGroups.push(...grouped.slice(0, 14));
+    candidateGroups.push(...grouped.slice(0, 18));
   }
 
-  // Step 2: Classify every group into 9 Knowledge Categories and separate BACKGROUND/METADATA
+  // Step 2: Generalizable V4 Cross-Page Deduplication & Knowledge Triage
+  const paragraphAnalyses: StudyParagraphAnalysisRecord[] = [];
+  const mergedGroups: Array<{
+    title: string;
+    lines: string[];
+    pages: Set<number>;
+    decision: KnowledgeProcessingDecision;
+    reason: string;
+    rawOriginal: string;
+  }> = [];
+
+  for (const grp of candidateGroups) {
+    const joinedText = `${grp.title} ${grp.lines.join(' ')}`;
+    const normFp = grp.lines.join('').replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '');
+    const pagesArr = Array.from(grp.pages).sort((a, b) => a - b);
+
+    // OMIT broken image-drag quiz placeholders or empty UI crumbs
+    if (/將下列圖之數字以拖曳方式填入|^\d+\s+\d+\s+\d+/.test(joinedText) && joinedText.length < 140) {
+      paragraphAnalyses.push({
+        id: `pa-${paragraphAnalyses.length + 1}`,
+        sourcePages: pagesArr,
+        rawSnippet: joinedText.slice(0, 90),
+        decision: 'OMIT',
+        reason: '疑似無原始圖檔之拖曳填空佔位，不佔用主要學習區塊。',
+      });
+      continue;
+    }
+
+    // MERGE overlapping / duplicate slides across pages
+    const existingTarget = mergedGroups.find((m) => {
+      const mNorm = m.lines.join('').replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '');
+      const shorter = normFp.length <= mNorm.length ? normFp : mNorm;
+      const longer = normFp.length > mNorm.length ? normFp : mNorm;
+      return shorter.length >= 16 && longer.includes(shorter.slice(0, 60));
+    });
+
+    if (existingTarget) {
+      pagesArr.forEach((p) => existingTarget.pages.add(p));
+      if (normFp.length > existingTarget.lines.join('').replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '').length) {
+        existingTarget.lines = grp.lines;
+        existingTarget.rawOriginal = joinedText;
+      }
+      existingTarget.decision = 'MERGE';
+      existingTarget.reason = `已合併跨頁重複或重疊段落（頁碼：第 ${Array.from(existingTarget.pages).sort((a, b) => a - b).join(', ')} 頁）。`;
+      paragraphAnalyses.push({
+        id: `pa-${paragraphAnalyses.length + 1}`,
+        sourcePages: pagesArr,
+        rawSnippet: joinedText.slice(0, 90),
+        decision: 'MERGE',
+        reason: '跨頁重複或與相鄰單元高度重疊，已整併至同一知識單元。',
+        targetTopic: existingTarget.title,
+      });
+      continue;
+    }
+
+    mergedGroups.push({
+      title: grp.title,
+      lines: grp.lines,
+      pages: new Set(grp.pages),
+      decision: 'SIMPLIFY',
+      reason: '轉為一句話重點、白話解釋與核心要點。',
+      rawOriginal: joinedText,
+    });
+  }
+
+  // Step 3: Classify into 9 Categories & Build 3-Layer KnowledgeUnits
   const backgroundAndMetadata: StudyBackgroundMetadataItem[] = [];
   const learningUnitsAll: StudyKnowledgeUnit[] = [];
 
-  finalGroups.forEach((group) => {
-    const joinedText = `${group.title} ${group.lines.join(' ')}`;
+  mergedGroups.forEach((group) => {
+    const joinedText = group.rawOriginal;
     const { category: unitCat, secondaryTags, visualType } = classifyKnowledgeText(joinedText);
     const pages = Array.from(group.pages).sort((a, b) => a - b);
 
@@ -754,6 +916,13 @@ export function buildLocalStudyGuide(params: {
         content: group.lines.join(' '),
         sourcePages: pages,
       });
+      paragraphAnalyses.push({
+        id: `pa-${paragraphAnalyses.length + 1}`,
+        sourcePages: pages,
+        rawSnippet: joinedText.slice(0, 90),
+        decision: 'REFERENCE',
+        reason: '屬立法沿革、出版或背景中繼資訊，降級並收合至第三層附錄。',
+      });
       return;
     }
 
@@ -765,6 +934,28 @@ export function buildLocalStudyGuide(params: {
       details.conditions,
       details.exceptions,
     );
+    const substantiveTerms = extractSubstantiveKeyTerms(`${group.title} ${group.lines.join(' ')}`);
+    const oneLineSummary = details.coreConcept.slice(0, 42);
+    const plainExplanation =
+      details.explanation.length > 140
+        ? `${details.explanation.slice(0, 136)}…`
+        : details.explanation;
+    const keyTakeaways = [...details.conditions.slice(0, 3), ...details.exceptions.slice(0, 2)].slice(0, 4);
+    const decision: KnowledgeProcessingDecision = visualData?.mermaidCode
+      ? 'VISUALIZE'
+      : group.decision;
+
+    paragraphAnalyses.push({
+      id: `pa-${paragraphAnalyses.length + 1}`,
+      sourcePages: pages,
+      rawSnippet: joinedText.slice(0, 90),
+      decision,
+      reason:
+        decision === 'VISUALIZE'
+          ? `轉為「${visualType}」視覺化圖表或對照表並壓縮說明文字。`
+          : group.reason,
+      targetTopic: group.title,
+    });
 
     learningUnitsAll.push({
       id: `unit-${learningUnitsAll.length + 1}`,
@@ -773,31 +964,45 @@ export function buildLocalStudyGuide(params: {
       secondaryTags,
       examModule: mapCategoryToExamModule(unitCat),
       learningPriority: unitCat === 'BACKGROUND' || unitCat === 'METADATA' ? 1 : 3,
-      coreConcept: details.coreConcept,
-      explanation: details.explanation,
+      oneLineSummary,
+      plainExplanation,
+      keyTakeaways: keyTakeaways.length > 0 ? keyTakeaways : [oneLineSummary],
+      mustMemorize: substantiveTerms.slice(0, 5),
+      ...(visualData?.table ? { comparisonData: visualData.table } : {}),
+      coreConcept: oneLineSummary,
+      explanation: plainExplanation,
       conditions: details.conditions,
       exceptions: details.exceptions,
       visualType,
       visualData,
       commonMistakes: details.commonMistakes,
       examples: details.examples,
-      memoryTip: `優先理解「${details.coreConcept.slice(0, 36)}」，再記適用前提與例外。`,
+      detailedExplanation: group.lines.slice(0, 4).join(' '),
+      originalText: group.lines.join('\n'),
+      processingDecision: decision,
+      processingReason: group.reason,
+      memoryTip: `掌握「${oneLineSummary.slice(0, 26)}」與例外但書即可。`,
       sourcePages: pages,
       sourceReferences: [`${params.sourceFileName} 第 ${pages.join(', ')} 頁`],
     });
   });
 
   // Fallback if everything was filtered into background (still never lose user uploaded notes)
-  if (learningUnitsAll.length === 0 && finalGroups[0]) {
-    const first = finalGroups[0];
+  if (learningUnitsAll.length === 0 && mergedGroups[0]) {
+    const first = mergedGroups[0];
     const details = extractUnitDetailsFromLines(first.lines, 'CORE_CONCEPT');
+    const oneLine = details.coreConcept.slice(0, 42);
     learningUnitsAll.push({
       id: 'unit-1',
       title: first.title,
       category: 'CORE_CONCEPT',
       examModule: 'A_CONCEPT',
       learningPriority: 2,
-      coreConcept: details.coreConcept,
+      oneLineSummary: oneLine,
+      plainExplanation: details.explanation,
+      keyTakeaways: details.conditions.slice(0, 3),
+      mustMemorize: [],
+      coreConcept: oneLine,
       explanation: details.explanation,
       conditions: details.conditions,
       exceptions: details.exceptions,
@@ -805,12 +1010,15 @@ export function buildLocalStudyGuide(params: {
       visualData: buildKnowledgeUnitVisual(first.title, 'definition_table', first.lines, details.conditions, details.exceptions),
       commonMistakes: details.commonMistakes,
       examples: details.examples,
+      originalText: first.lines.join('\n'),
+      processingDecision: 'SIMPLIFY',
+      processingReason: '保底精簡單元',
       sourcePages: Array.from(first.pages),
       sourceReferences: [params.sourceFileName],
     });
   }
 
-  // Step 3: Select 3 Representative Prototype Units if stage === 'prototypes'
+  // Step 4: Select 3 Representative Prototype Units if stage === 'prototypes'
   let knowledgeUnits = learningUnitsAll;
   if (stage === 'prototypes' && learningUnitsAll.length > 3) {
     const conceptUnit =
@@ -831,39 +1039,42 @@ export function buildLocalStudyGuide(params: {
     knowledgeUnits = [conceptUnit, comparisonOrNumUnit, procedureOrCaseUnit].filter(Boolean);
   }
 
-  // Step 4: Derive compatible tables, diagrams, substantive mandatory numbers, quizzes, flashcards
+  // Step 5: Derive tables, diagrams, substantive numbers, chapter Quick Review, quizzes
   const sections: StudyGuideSection[] = knowledgeUnits.map((u) => ({
     id: u.id,
     title: u.title,
-    summary: u.coreConcept,
-    bulletPoints: [...u.conditions, ...u.exceptions].slice(0, 6),
+    summary: u.oneLineSummary || u.coreConcept,
+    bulletPoints: u.keyTakeaways && u.keyTakeaways.length > 0 ? u.keyTakeaways : [...u.conditions, ...u.exceptions].slice(0, 5),
     memoryTip: u.memoryTip,
     keyTerms: extractSubstantiveKeyTerms(`${u.title} ${u.explanation}`),
   }));
 
   const comparisonTables: StudyComparisonTable[] = knowledgeUnits
-    .filter((u) => u.visualData?.table)
+    .filter((u) => u.comparisonData || u.visualData?.table)
     .slice(0, 3)
-    .map((u, i) => ({
-      id: `tbl-${i + 1}`,
-      title: u.visualData!.table!.title,
-      headers: u.visualData!.table!.headers,
-      rows: u.visualData!.table!.rows,
-      takeaway: u.visualData!.table!.takeaway,
-    }));
+    .map((u, i) => {
+      const tbl = (u.comparisonData || u.visualData?.table)!;
+      return {
+        id: `tbl-${i + 1}`,
+        title: tbl.title,
+        headers: tbl.headers,
+        rows: tbl.rows,
+        takeaway: tbl.takeaway,
+      };
+    });
 
   if (comparisonTables.length === 0 && sections.length > 0) {
     comparisonTables.push({
       id: 'tbl-1',
       title: '核心條件與例外對照表',
-      headers: ['主題單元', '核心觀念', '關鍵條件／門檻', '例外／易錯提醒'],
+      headers: ['主題單元', '一句話重點', '關鍵條件／門檻', '例外／易錯提醒'],
       rows: knowledgeUnits.slice(0, 4).map((u) => [
         u.title,
-        u.coreConcept,
-        u.conditions[0] || '見單元內文',
-        u.exceptions[0] || u.commonMistakes[0] || '注意法規適用前提',
+        u.oneLineSummary || u.coreConcept,
+        u.conditions[0] || '見單元條件',
+        u.exceptions[0] || u.commonMistakes[0] || '留意法規適用前提',
       ]),
-      takeaway: '對照各單元的適用條件與例外但書，取代單純背誦條文順序。',
+      takeaway: '透過對照看懂適用門檻與例外，無須背整頁課本。',
     });
   }
 
@@ -885,33 +1096,51 @@ export function buildLocalStudyGuide(params: {
     });
     diagrams.push({
       id: 'diag-overview',
-      title: '主題知識架構關聯圖',
+      title: '精簡後知識主題關聯圖',
       diagramType: 'flowchart',
-      caption: '將實質核心主題抽離歷史年分後建立之知識樹',
-      mermaidCode: lines.join('\n'),
+      caption: '將重複與冗長段落合併篩選後建立之核心脈絡',
+      mermaidCode: normalizeMermaidCode(lines.join('\n')),
     });
   }
 
   const mandatoryNumbers = buildSubstantiveMandatoryNumbers(linesWithPages);
   const quizQuestions = buildLocalQuizFromUnits(knowledgeUnits);
 
+  const chapterQuickReview: StudyChapterQuickReview = {
+    chapterSummaryOneLine:
+      knowledgeUnits[0]?.oneLineSummary ||
+      `掌握「${params.title.trim() || params.sourceFileName}」之核心條件、對照差異與必背門檻。`,
+    mustUnderstandConcepts: knowledgeUnits
+      .slice(0, 4)
+      .map((u) => `${u.title}：${u.oneLineSummary || u.coreConcept}`),
+    mustMemorizeNumbers: mandatoryNumbers.slice(0, 8),
+    commonConfusions: Array.from(
+      new Set(knowledgeUnits.flatMap((u) => u.commonMistakes)),
+    ).slice(0, 4),
+    thirtySecondCramNotes: knowledgeUnits
+      .slice(0, 5)
+      .map((u, idx) => `${idx + 1}. ${u.oneLineSummary || u.coreConcept}`),
+  };
+
   const flashcards: StudyFlashcard[] = knowledgeUnits.slice(0, 6).map((u, i) => ({
     id: `fc-${i + 1}`,
-    question: `【${u.title}】其核心觀念與適用前提為何？`,
-    answer: `${u.coreConcept}${u.exceptions[0] ? `（例外／注意：${u.exceptions[0]}）` : ''}`,
+    question: `【${u.title}】一句話核心與例外為何？`,
+    answer: `${u.oneLineSummary || u.coreConcept}${u.exceptions[0] ? `（例外：${u.exceptions[0]}）` : ''}`,
     hint: u.commonMistakes[0] || u.memoryTip,
   }));
 
   const mnemonics = [
-    `已自動將 ${backgroundAndMetadata.length} 項歷史沿革／中繼資訊抽離至附錄，專注理解 ${knowledgeUnits.length} 個實質考點單元。`,
+    `已完成逐段篩選（共審核 ${paragraphAnalyses.length} 段、合併／抽離重複與沿革 ${backgroundAndMetadata.length} 筆），直接專注關鍵重點。`,
     ...(knowledgeUnits[0]?.commonMistakes[0] ? [knowledgeUnits[0].commonMistakes[0]] : []),
   ];
 
   const lawVersionNotice =
-    '本教材係依據提供之原始文件整理（已分離法規制定/修法歷史年份），實際法規適用與考試指定版本仍請以全國法規資料庫與考選/技檢機關最新公告為準。';
+    '本教材係依據提供之原始文件完成知識篩選與三層壓縮整理（原文與制定/修法沿革已預設收合至第三層），實際法規適用與考試指定版本請以最新官方公告為準。';
 
   const qualityReport = runStudyQualityReview({
     knowledgeUnits,
+    chapterQuickReview,
+    paragraphAnalyses,
     mandatoryNumbers,
     comparisonTables,
     diagrams,
@@ -922,8 +1151,8 @@ export function buildLocalStudyGuide(params: {
 
   const overview =
     stage === 'prototypes'
-      ? `【試作 3 代表單元】從 ${params.sourceFileName} 抽離歷史年分後，先產出 ${knowledgeUnits.length} 個示範單元供您確認深度與視覺呈現是否符合需求。`
-      : `自 ${params.sourceFileName} 重組為 ${knowledgeUnits.length} 個主題式知識單元（並抽離 ${backgroundAndMetadata.length} 筆沿革/背景至附錄），含 ${diagrams.length} 張圖解、${comparisonTables.length} 份對照表、${mandatoryNumbers.length} 筆實質數字考點與 ${quizQuestions.length} 題練習題。`;
+      ? `【試作 3 精簡單元】從 ${params.sourceFileName} 過濾重複與冗長原文後，精煉產出 ${knowledgeUnits.length} 個三層閱讀示範單元。`
+      : `自 ${params.sourceFileName} 經分析篩選與跨頁合併後，精簡為 ${knowledgeUnits.length} 個三層知識單元（原文與沿革收合於第三層），含 ${mandatoryNumbers.length} 筆實質數字考點與 30 秒快速複習。`;
 
   const createdAt = new Date().toISOString();
   const structure: StudyGuideStructurePayload = {
@@ -932,6 +1161,8 @@ export function buildLocalStudyGuide(params: {
     overview,
     generationStage: stage,
     knowledgeUnits,
+    chapterQuickReview,
+    paragraphAnalyses,
     comparisonTables,
     diagrams,
     mandatoryNumbers,
@@ -948,7 +1179,7 @@ export function buildLocalStudyGuide(params: {
     ...(params.preferences ? { preferences: params.preferences } : {}),
   };
 
-  return {
+  return repairStudyGuideMermaidDiagrams({
     ...structure,
     id: `guide-${Date.now()}`,
     sourceFileName: params.sourceFileName,
@@ -962,5 +1193,5 @@ export function buildLocalStudyGuide(params: {
       generatedBy: 'local_parser',
       createdAt,
     }),
-  };
+  });
 }

@@ -6,9 +6,12 @@ import { requestIdMiddleware } from './middleware/request-id';
 import { accidentCaseRoutes } from './routes/accident-cases';
 import { agentRoutes } from './routes/agent';
 import { configRoutes } from './routes/config';
+import { datasetRoutes } from './routes/datasets';
 import { evaluationRoutes } from './routes/evaluation';
+import { guestbookRoutes } from './routes/guestbook';
 import { healthRoutes } from './routes/health';
 import { knowledgeRoutes } from './routes/knowledge';
+import { lawRoutes } from './routes/laws';
 import { learningRoutes } from './routes/learning';
 import { riskRoutes } from './routes/risk';
 import type { WorkerEnv } from './types/env';
@@ -28,6 +31,9 @@ export function createApp(): Hono<WorkerEnv> {
   app.route('/api', riskRoutes);
   app.route('/api', evaluationRoutes);
   app.route('/api', learningRoutes);
+  app.route('/api', guestbookRoutes);
+  app.route('/api', lawRoutes);
+  app.route('/api', datasetRoutes);
 
   app.notFound((c) => {
     const payload: ApiErrorResponse = {

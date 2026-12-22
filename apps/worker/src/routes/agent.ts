@@ -5,6 +5,8 @@ import type {
   KnowledgeArticle,
   KnowledgeCategory,
   SseErrorData,
+  WorkspacePdfChunk,
+  WorkspacePdfReferencePayload,
 } from '@safeagent/shared';
 import { AgentServiceError, runSingleAgentTurn } from '../agent/responses-client';
 import { createSseHeaders, formatSseEvent } from '../services/sse';
@@ -13,6 +15,59 @@ import type { WorkerEnv } from '../types/env';
 export const agentRoutes = new Hono<WorkerEnv>();
 
 const MAX_CUSTOM_KNOWLEDGE_ITEMS = 20;
+const MAX_REFERENCE_PDF_FILES = 5;
+const MAX_CHUNKS_PER_PDF = 120;
+const MAX_PDF_CHUNK_CHARS = 1500;
+
+function sanitizeReferencePdfs(raw: unknown): WorkspacePdfReferencePayload[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: WorkspacePdfReferencePayload[] = [];
+
+  for (const item of raw.slice(0, MAX_REFERENCE_PDF_FILES)) {
+    if (typeof item !== 'object' || item === null) continue;
+    const candidate = item as Partial<WorkspacePdfReferencePayload>;
+    if (
+      typeof candidate.id !== 'string' ||
+      typeof candidate.fileName !== 'string' ||
+      !candidate.fileName.trim() ||
+      !Array.isArray(candidate.chunks)
+    ) {
+      continue;
+    }
+
+    const sanitizedChunks: WorkspacePdfChunk[] = [];
+    for (const chunk of candidate.chunks.slice(0, MAX_CHUNKS_PER_PDF)) {
+      if (typeof chunk !== 'object' || chunk === null) continue;
+      const c = chunk as Partial<WorkspacePdfChunk>;
+      if (typeof c.text !== 'string' || !c.text.trim()) continue;
+      sanitizedChunks.push({
+        id:
+          typeof c.id === 'string' && c.id.trim()
+            ? c.id.slice(0, 80)
+            : `chunk-${sanitizedChunks.length + 1}`,
+        pageNumber:
+          typeof c.pageNumber === 'number' && Number.isFinite(c.pageNumber) && c.pageNumber >= 1
+            ? Math.floor(c.pageNumber)
+            : 1,
+        text: c.text.trim().slice(0, MAX_PDF_CHUNK_CHARS),
+      });
+    }
+
+    if (sanitizedChunks.length === 0) continue;
+
+    valid.push({
+      id: candidate.id.slice(0, 120),
+      fileName: candidate.fileName.trim().slice(0, 200),
+      pageCount:
+        typeof candidate.pageCount === 'number' && Number.isFinite(candidate.pageCount) && candidate.pageCount >= 1
+          ? Math.min(200, Math.floor(candidate.pageCount))
+          : Math.max(...sanitizedChunks.map((c) => c.pageNumber)),
+      chunks: sanitizedChunks,
+    });
+  }
+
+  return valid;
+}
 
 function sanitizeCustomKnowledge(raw: unknown): KnowledgeArticle[] {
   if (!Array.isArray(raw)) return [];
@@ -88,6 +143,7 @@ async function validateAndAuthorizeAgentRequest(
       message: string;
       conversationId: string | null;
       customKnowledge: KnowledgeArticle[];
+      referencePdfs: WorkspacePdfReferencePayload[];
       apiKey: string;
     }
   | { ok: false; response: Response }
@@ -162,6 +218,7 @@ async function validateAndAuthorizeAgentRequest(
     message: body.message.trim(),
     conversationId: body.conversationId ?? null,
     customKnowledge: sanitizeCustomKnowledge(body.customKnowledge),
+    referencePdfs: sanitizeReferencePdfs(body.referencePdfs),
     apiKey,
   };
 }
@@ -180,6 +237,7 @@ agentRoutes.post('/agent/chat', async (c) => {
       message: validated.message,
       conversationId: validated.conversationId,
       customKnowledge: validated.customKnowledge,
+      referencePdfs: validated.referencePdfs,
     });
     return c.json(result, 200);
   } catch (err) {
@@ -229,6 +287,7 @@ agentRoutes.post('/agent/chat/stream', async (c) => {
           message: validated.message,
           conversationId: validated.conversationId,
           customKnowledge: validated.customKnowledge,
+          referencePdfs: validated.referencePdfs,
           onEvent: (event, data) => {
             sendEvent(event, data);
           },

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safeagent.local/schemas/dataset-record.schema.json",
+  "title": "SafeAgent Dataset Record JSONL Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "workType",
+    "scenarioText",
+    "hazardIds",
+    "missingInfo",
+    "verifiedLawArticleIds",
+    "dataSourceType",
+    "split",
+    "reviewStatus",
+    "reviewerNote",
+    "source",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "workType": {
+      "type": "string",
+      "enum": [
+        "高處與屋頂作業",
+        "營造施工架與開挖作業",
+        "機械設備維修保養",
+        "電氣設備檢修與配電作業",
+        "化學品與特殊氣體處置",
+        "局限空間與儲槽作業",
+        "吊掛搬運與廠區車輛作業",
+        "無人機空拍與智慧巡檢",
+        "一般廠區與承攬共同作業"
+      ]
+    },
+    "scenarioText": { "type": "string", "minLength": 10 },
+    "hazardIds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "HAZ-01",
+          "HAZ-02",
+          "HAZ-03",
+          "HAZ-04",
+          "HAZ-05",
+          "HAZ-06",
+          "HAZ-07",
+          "HAZ-08",
+          "HAZ-09",
+          "HAZ-10"
+        ]
+      }
+    },
+    "missingInfo": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "verifiedLawArticleIds": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "dataSourceType": { "type": "string", "enum": ["public_case", "synthetic_ai"] },
+    "split": { "type": "string", "enum": ["training", "validation", "test"] },
+    "reviewStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+    "reviewerNote": { "type": "string" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "officialUrl", "version"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "officialUrl": { "type": "string" },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "createdAt": { "type": "string", "minLength": 10 },
+    "updatedAt": { "type": "string", "minLength": 10 }
+  }
+}

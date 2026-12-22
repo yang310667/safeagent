@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   formatPreliminaryReportMarkdown,
@@ -19,15 +19,18 @@ import {
   Eraser,
   ExternalLink,
   FileText,
+  FileUp,
   Grid2x2,
   HelpCircle,
+  History,
   Info,
   Loader2,
+  MessageSquarePlus,
   Play,
   Send,
   ShieldAlert,
   Terminal,
-  Wrench,
+  Trash2,
 } from 'lucide-vue-next';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { streamAgentChat } from '@/services/agent.service';
@@ -35,17 +38,17 @@ import { ApiClientError } from '@/services/api-client';
 import { useKnowledgeStore } from '@/stores/knowledge';
 import { useRiskStore } from '@/stores/risk';
 import { useSystemStore } from '@/stores/system';
-
-interface ConversationMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  model?: string;
-}
+import {
+  MAX_REFERENCE_PDFS,
+  useWorkspaceStore,
+  type WorkspaceConversationMessage,
+} from '@/stores/workspace';
+import { parsePdfReferenceFile } from '@/utils/document-parser';
 
 const systemStore = useSystemStore();
 const knowledgeStore = useKnowledgeStore();
 const riskStore = useRiskStore();
+const workspaceStore = useWorkspaceStore();
 const router = useRouter();
 
 const scenarioPresets: ScenarioPreset[] = [
@@ -59,7 +62,7 @@ const scenarioPresets: ScenarioPreset[] = [
   },
   {
     id: 'work-at-height',
-    title: '高處作業',
+    title: '高處作業（施工架）',
     category: '墜落危害 / 施工架',
     description:
       '作業人員需於距離地面約 4.5 公尺之固定式施工架上進行管線支架固定與焊接前準備作業，作業期間需攜帶手工具。',
@@ -67,7 +70,7 @@ const scenarioPresets: ScenarioPreset[] = [
   },
   {
     id: 'machinery-maintenance',
-    title: '機械設備維修',
+    title: '機械設備維修（輸送帶）',
     category: '捲夾危害 / 上鎖掛牌',
     description:
       '進行產線輸送帶滾筒清潔與傳動齒輪組潤滑保養作業，人員手部需接近傳動機構內部進行檢查。',
@@ -75,7 +78,7 @@ const scenarioPresets: ScenarioPreset[] = [
   },
   {
     id: 'electrical-work',
-    title: '電氣設備作業',
+    title: '電氣設備作業（配電盤）',
     category: '感電危害 / 配電盤',
     description:
       '預計對廠房低壓配電盤進行紅外線測溫巡檢與接線端子緊固作業，部分鄰近匯流排可能處於帶電狀態。',
@@ -89,26 +92,68 @@ const scenarioPresets: ScenarioPreset[] = [
       '預計拆換酸性清洗劑輸送管線法蘭墊片，管線連接儲槽與製程端，作業前需確認管內殘餘液體排空與個人防護具配置。',
     disclaimer: '測試用假設性作業描述，非真實職災案例。',
   },
+  {
+    id: 'semiconductor-special-gas',
+    title: '半導體特氣與化學品作業',
+    category: '半導體安全 / 特氣與 SEMI S2',
+    description:
+      '預計於半導體無塵室氣體供應區進行矽甲烷（SiH4）特殊氣體鋼瓶更換與蝕刻清洗區氫氟酸管線巡檢，需確認台灣法規與 SEMI S2 機台防護重點。',
+    disclaimer: '測試用假設性作業描述，非真實職災案例。',
+  },
+  {
+    id: 'uav-factory-inspection',
+    title: '廠區無人機工安巡檢',
+    category: '無人機作業 / 智慧防災',
+    description:
+      '公司擬使用重量 1.2 公斤之遙控無人機於廠區屋頂及 40 公尺高排氣煙囪周邊執行高空防墜與外牆異常空拍巡檢，請分析民航法規合規要件與現場飛行安全管制。',
+    disclaimer: '測試用假設性作業描述，非真實職災案例。',
+  },
+  {
+    id: 'labor-law-compensation',
+    title: '職災補償與勞動法令諮詢',
+    category: '勞動法令 / 職災保險與勞基法',
+    description:
+      '委外承攬商派駐廠區維修之勞工不慎跌傷住院，請說明原事業單位與承攬商依職安法、勞基法第59條及勞工職業災害保險及保護法應注意之通報、納保與連帶補償義務。',
+    disclaimer: '測試用假設性作業描述，非真實職災案例。',
+  },
 ];
 
 const reservedTools: Array<{ name: AgentToolName; label: string; enabled: boolean }> = [
-  { name: 'search_safety_knowledge', label: '職安知識庫檢索', enabled: true },
+  { name: 'search_safety_knowledge', label: '官方與擴充知識庫檢索', enabled: true },
+  { name: 'lookup_law_article', label: '官方法規條號精確查詢', enabled: true },
+  { name: 'search_reference_pdfs', label: '掛載參考 PDF 頁碼檢索', enabled: true },
   { name: 'search_accident_cases', label: '職災案例檢索', enabled: true },
-  { name: 'identify_hazards', label: '危害辨識輔助', enabled: true },
+  { name: 'identify_hazards', label: '危害辨識與檢查規則輔助', enabled: true },
   { name: 'calculate_risk', label: '5×5 風險矩陣計算', enabled: true },
   { name: 'generate_report', label: '初步報告產出', enabled: true },
 ];
 
-const selectedScenarioId = ref<string | null>(null);
+function getTemporalScopeLabel(scope?: string): { text: string; className: string } | null {
+  if (scope === 'current_operation') {
+    return { text: '當前作業危害', className: 'bg-red-50 text-[#DC2626] border-red-200' };
+  }
+  if (scope === 'future_operation') {
+    return { text: '未來作業危害', className: 'bg-blue-50 text-blue-700 border-blue-200' };
+  }
+  if (scope === 'speculative') {
+    return { text: '推測性危害（待確認）', className: 'bg-amber-50 text-[#B45309] border-amber-200' };
+  }
+  return null;
+}
+
+// Starts blank with no preselected scenario
+const selectedScenarioId = ref<string>('');
 const initialDraftPrompt = riskStore.workspacePromptDraft ?? '';
 if (riskStore.workspacePromptDraft) {
   riskStore.setWorkspacePromptDraft(null);
 }
 const promptInput = ref(initialDraftPrompt);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const pdfInputRef = ref<HTMLInputElement | null>(null);
 
+const currentSessionId = ref<string | null>(null);
 const conversationId = ref<string | null>(null);
-const messages = ref<ConversationMessage[]>([]);
+const messages = ref<WorkspaceConversationMessage[]>([]);
 const analysis = ref<AgentStructuredAnalysis | null>(null);
 const toolTraces = ref<AgentToolTraceItem[]>([]);
 const referenceSources = ref<ReferenceSourceItem[]>([]);
@@ -118,29 +163,52 @@ const statusMessage = ref('正在解析作業情境...');
 const errorMessage = ref<string | null>(null);
 let activeController: AbortController | null = null;
 
+// Reference PDF upload state
+const isParsingPdf = ref(false);
+const pdfNotice = ref<string | null>(null);
+const pdfError = ref<string | null>(null);
+
 const isAgentEnabled = computed(() => Boolean(systemStore.config?.agentEnabled));
 const isDemoEnabled = computed(() => Boolean(systemStore.config?.demoEnabled));
 const canSubmit = computed(
   () => isAgentEnabled.value && promptInput.value.trim().length > 0 && !isAnalyzing.value,
 );
+const enabledPdfCount = computed(() => workspaceStore.enabledPdfPayloads.length);
 
-function handleSelectScenario(scenario: ScenarioPreset) {
-  selectedScenarioId.value = scenario.id;
-  promptInput.value = scenario.description;
-  errorMessage.value = null;
+function formatShortTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(
+    date.getMinutes(),
+  ).padStart(2, '0')}`;
 }
 
-function handleUseClarificationQuestion(question: string) {
+function handleScenarioSelectChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  selectedScenarioId.value = value;
+  if (!value) {
+    return;
+  }
+  const found = scenarioPresets.find((item) => item.id === value);
+  if (found) {
+    promptInput.value = found.description;
+    errorMessage.value = null;
+  }
+}
+
+function handleUseClarificationQuestion(question: string): void {
   const prefix = `針對「${question}」補充說明：`;
   promptInput.value = promptInput.value.trim() ? `${promptInput.value.trim()}\n${prefix}` : prefix;
   textareaRef.value?.focus();
 }
 
-function handleClearConversation() {
+function handleStartNewConversation(): void {
   activeController?.abort();
   activeController = null;
-  selectedScenarioId.value = null;
+  selectedScenarioId.value = '';
   promptInput.value = '';
+  currentSessionId.value = null;
+  workspaceStore.selectSession(null);
   conversationId.value = null;
   messages.value = [];
   analysis.value = null;
@@ -148,6 +216,81 @@ function handleClearConversation() {
   referenceSources.value = [];
   errorMessage.value = null;
   isAnalyzing.value = false;
+}
+
+function handleLoadSession(sessionId: string): void {
+  if (isAnalyzing.value) return;
+  const session = workspaceStore.selectSession(sessionId);
+  if (!session) return;
+  currentSessionId.value = session.id;
+  conversationId.value = session.conversationId;
+  messages.value = session.messages.map((m) => ({ ...m }));
+  analysis.value = session.analysis ? JSON.parse(JSON.stringify(session.analysis)) : null;
+  toolTraces.value = session.toolTraces.map((t) => ({ ...t }));
+  referenceSources.value = session.referenceSources.map((s) => ({ ...s }));
+  errorMessage.value = null;
+}
+
+function handleDeleteSession(sessionId: string): void {
+  workspaceStore.deleteSession(sessionId);
+  if (currentSessionId.value === sessionId) {
+    handleStartNewConversation();
+  }
+}
+
+function persistSessionSnapshot(): void {
+  if (messages.value.length === 0) return;
+  currentSessionId.value = workspaceStore.saveCurrentSession({
+    sessionId: currentSessionId.value,
+    conversationId: conversationId.value,
+    messages: messages.value,
+    analysis: analysis.value,
+    toolTraces: toolTraces.value,
+    referenceSources: referenceSources.value,
+  });
+}
+
+async function handlePdfFileUpload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  isParsingPdf.value = true;
+  pdfNotice.value = null;
+  pdfError.value = null;
+
+  try {
+    if (workspaceStore.referencePdfs.length >= MAX_REFERENCE_PDFS) {
+      throw new Error(`最多同時掛載 ${MAX_REFERENCE_PDFS} 份參考 PDF，請先移除不需要的檔案。`);
+    }
+    const parsed = await parsePdfReferenceFile(file);
+    await workspaceStore.addReferencePdf(parsed.document);
+
+    const warnings: string[] = [];
+    if (parsed.scannedPagesCount > 0) {
+      warnings.push(`其中 ${parsed.scannedPagesCount} 頁疑為掃描圖頁未擷取文字`);
+    }
+    if (parsed.truncatedByPageLimit) {
+      warnings.push('超過 60 頁上限，已擷取前 60 頁');
+    }
+    pdfNotice.value = `已掛載「${parsed.document.fileName}」（${parsed.document.pageCount} 頁／${parsed.document.chunks.length} 段）${
+      warnings.length > 0 ? `；提醒：${warnings.join('，')}` : ''
+    }`;
+  } catch (err) {
+    pdfError.value = err instanceof Error ? err.message : '解析 PDF 檔案時發生錯誤';
+  } finally {
+    isParsingPdf.value = false;
+    input.value = '';
+  }
+}
+
+async function handleTogglePdf(id: string): Promise<void> {
+  await workspaceStore.toggleReferencePdf(id);
+}
+
+async function handleRemovePdf(id: string): Promise<void> {
+  await workspaceStore.removeReferencePdf(id);
+  pdfNotice.value = null;
 }
 
 function mergeUniqueSources(incoming: ReferenceSourceItem[]): void {
@@ -162,7 +305,7 @@ function mergeUniqueSources(incoming: ReferenceSourceItem[]): void {
   });
 }
 
-async function handleSubmitAnalysis() {
+async function handleSubmitAnalysis(): Promise<void> {
   const trimmed = promptInput.value.trim();
   if (!isAgentEnabled.value || !trimmed || isAnalyzing.value) {
     return;
@@ -180,18 +323,21 @@ async function handleSubmitAnalysis() {
     id: `user-${Date.now()}`,
     role: 'user',
     content: trimmed,
+    createdAt: new Date().toISOString(),
   });
   promptInput.value = '';
+  persistSessionSnapshot();
 
   const assistantMsgId = `assistant-${Date.now()}`;
   let hasAddedAssistantMsg = false;
 
-  const ensureAssistantMsg = (): ConversationMessage => {
+  const ensureAssistantMsg = (): WorkspaceConversationMessage => {
     if (!hasAddedAssistantMsg) {
       messages.value.push({
         id: assistantMsgId,
         role: 'assistant',
         content: '',
+        createdAt: new Date().toISOString(),
       });
       hasAddedAssistantMsg = true;
     }
@@ -205,6 +351,10 @@ async function handleSubmitAnalysis() {
         conversationId: conversationId.value,
         customKnowledge:
           knowledgeStore.customArticles.length > 0 ? knowledgeStore.customArticles : undefined,
+        referencePdfs:
+          workspaceStore.enabledPdfPayloads.length > 0
+            ? workspaceStore.enabledPdfPayloads
+            : undefined,
       },
       {
         onStatus: (data) => {
@@ -257,6 +407,7 @@ async function handleSubmitAnalysis() {
       conversationId.value = response.conversationId;
       analysis.value = response.analysis;
     }
+    persistSessionSnapshot();
   } catch (err) {
     if (err instanceof ApiClientError && err.code === 'REQUEST_ABORTED') {
       return;
@@ -277,7 +428,7 @@ async function handleSubmitAnalysis() {
   }
 }
 
-function handleSendToRiskMatrix() {
+function handleSendToRiskMatrix(): void {
   if (!analysis.value) return;
   const activePreset = scenarioPresets.find((item) => item.id === selectedScenarioId.value);
   riskStore.setWorkspaceDraft({
@@ -288,7 +439,7 @@ function handleSendToRiskMatrix() {
   void router.push('/risk-matrix');
 }
 
-function handleDownloadWorkspaceReport() {
+function handleDownloadWorkspaceReport(): void {
   if (!analysis.value) return;
   const activePreset = scenarioPresets.find((item) => item.id === selectedScenarioId.value);
   const markdown =
@@ -311,56 +462,197 @@ function handleDownloadWorkspaceReport() {
   URL.revokeObjectURL(url);
 }
 
+onMounted(() => {
+  void workspaceStore.initReferencePdfs();
+});
+
 onBeforeUnmount(() => {
   activeController?.abort();
 });
 </script>
 
 <template>
-  <div class="grid grid-cols-[248px_minmax(0,1fr)_296px] gap-4 items-start">
-    <!-- Left Column: Work Scenarios & Case Selection -->
-    <section
-      class="bg-white border border-[#E2E8F0] rounded-lg p-4 space-y-3"
-      aria-label="作業情境與案例選擇"
-    >
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-[#1E293B] flex items-center gap-1.5">
-          <Wrench class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>預設作業情境</span>
-        </h2>
-        <span class="text-[11px] text-[#64748B]">5 項測試範本</span>
-      </div>
+  <div class="grid grid-cols-[268px_minmax(0,1fr)_296px] gap-4 items-start">
+    <!-- Left Column: Local Chat History + Reference PDF Attachments -->
+    <aside class="space-y-4" aria-label="個人對話歷史與參考 PDF">
+      <!-- Personal Conversation History -->
+      <section
+        class="bg-white border border-[#E2E8F0] rounded-lg p-4 space-y-3"
+        data-testid="workspace-history-panel"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[#1E293B] flex items-center gap-1.5">
+            <History class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>個人對話紀錄</span>
+          </h2>
+          <button
+            type="button"
+            data-testid="new-session-btn"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#0F766E] text-[#0F766E] bg-teal-50/60 hover:bg-teal-50 text-[11px] font-medium cursor-pointer"
+            @click="handleStartNewConversation"
+          >
+            <MessageSquarePlus class="h-3 w-3" aria-hidden="true" />
+            <span>新對話</span>
+          </button>
+        </div>
 
-      <p class="text-[11px] text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2.5 py-2 leading-relaxed">
-        點擊下方情境可將假設性作業描述填入輸入框。所有情境僅作為測試輸入，不得宣稱為真實職災案例。
-      </p>
+        <p class="text-[11px] text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2.5 py-2 leading-relaxed">
+          僅存於本機瀏覽器（重整不遺失），不會公開給其他訪客。公開交流請前往「交流留言板」。
+        </p>
 
-      <div class="space-y-2" role="list">
-        <button
-          v-for="(scenario, index) in scenarioPresets"
-          :key="scenario.id"
-          type="button"
-          class="w-full text-left rounded-md border p-3 transition-colors cursor-pointer"
-          :class="
-            selectedScenarioId === scenario.id
-              ? 'border-[#0F766E] bg-teal-50/60'
-              : 'border-[#E2E8F0] bg-white hover:border-slate-300 hover:bg-slate-50/70'
-          "
-          :data-testid="`scenario-btn-${scenario.id}`"
-          @click="handleSelectScenario(scenario)"
+        <ul
+          v-if="workspaceStore.sessions.length > 0"
+          class="space-y-1.5 max-h-[240px] overflow-y-auto pr-0.5"
+          data-testid="workspace-history-list"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-[#1E293B]">
-              {{ index + 1 }}. {{ scenario.title }}
-            </span>
-          </div>
-          <div class="text-[11px] text-[#0F766E] font-medium mt-1">{{ scenario.category }}</div>
-          <p class="text-[11px] text-[#64748B] mt-1 line-clamp-2 leading-relaxed">
-            {{ scenario.description }}
-          </p>
+          <li
+            v-for="session in workspaceStore.sessions"
+            :key="session.id"
+            class="group flex items-start justify-between gap-1.5 rounded-md border p-2.5 transition-colors"
+            :class="
+              currentSessionId === session.id
+                ? 'border-[#0F766E] bg-teal-50/60'
+                : 'border-[#E2E8F0] bg-white hover:bg-slate-50/70'
+            "
+          >
+            <button
+              type="button"
+              class="flex-1 min-w-0 text-left cursor-pointer"
+              :data-testid="`history-session-${session.id}`"
+              @click="handleLoadSession(session.id)"
+            >
+              <div class="text-xs font-medium text-[#1E293B] truncate">{{ session.title }}</div>
+              <div class="text-[10px] text-[#64748B] mt-0.5 flex items-center gap-2">
+                <span>{{ session.messages.length }} 則訊息</span>
+                <span>{{ formatShortTime(session.updatedAt) }}</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              title="刪除此對話紀錄"
+              class="text-slate-400 hover:text-[#DC2626] p-1 rounded cursor-pointer shrink-0"
+              @click="handleDeleteSession(session.id)"
+            >
+              <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
+
+        <div
+          v-else
+          class="text-[11px] text-[#94A3B8] border border-dashed border-[#CBD5E1] rounded-md p-3 text-center"
+        >
+          尚無本機歷史對話，開始提問後將自動保存。
+        </div>
+      </section>
+
+      <!-- Reference PDF Upload & Management -->
+      <section
+        class="bg-white border border-[#E2E8F0] rounded-lg p-4 space-y-3"
+        data-testid="workspace-pdf-panel"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[#1E293B] flex items-center gap-1.5">
+            <FileUp class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>參考 PDF 掛載</span>
+          </h2>
+          <span class="text-[11px] text-[#64748B]">
+            {{ workspaceStore.referencePdfs.length }}/{{ MAX_REFERENCE_PDFS }}
+          </span>
+        </div>
+
+        <p class="text-[11px] text-[#64748B] leading-relaxed">
+          上傳 PDF 後將於前端逐頁切段（上限 60 頁），供 AI 依頁碼檢索引用並保存於本機 IndexedDB。
+        </p>
+
+        <div class="text-[11px] text-[#B45309] bg-amber-50/80 border border-amber-200 rounded px-2.5 py-2 leading-relaxed">
+          提醒：上傳之 PDF 擷取段落會送至 OpenAI API 分析，請勿上傳含公司營業秘密、未公開廠區機密或個資之文件。
+        </div>
+
+        <input
+          ref="pdfInputRef"
+          type="file"
+          accept=".pdf,application/pdf"
+          class="hidden"
+          data-testid="workspace-pdf-input"
+          @change="handlePdfFileUpload"
+        />
+
+        <button
+          type="button"
+          :disabled="isParsingPdf || workspaceStore.referencePdfs.length >= MAX_REFERENCE_PDFS"
+          data-testid="upload-reference-pdf-btn"
+          class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border text-xs font-medium transition-colors"
+          :class="
+            isParsingPdf || workspaceStore.referencePdfs.length >= MAX_REFERENCE_PDFS
+              ? 'border-[#E2E8F0] bg-slate-100 text-slate-400 cursor-not-allowed'
+              : 'border-[#0F766E] bg-teal-50/60 text-[#0F766E] hover:bg-teal-50 cursor-pointer'
+          "
+          @click="pdfInputRef?.click()"
+        >
+          <Loader2 v-if="isParsingPdf" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <FileUp v-else class="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{{ isParsingPdf ? '正在逐頁解析 PDF...' : '新增參考 PDF 檔案' }}</span>
         </button>
-      </div>
-    </section>
+
+        <p
+          v-if="pdfNotice"
+          class="text-[11px] text-[#0F766E] bg-teal-50 border border-teal-200 rounded px-2.5 py-1.5 leading-relaxed"
+        >
+          {{ pdfNotice }}
+        </p>
+        <p
+          v-if="pdfError"
+          data-testid="workspace-pdf-error"
+          class="text-[11px] text-[#DC2626] bg-red-50 border border-red-200 rounded px-2.5 py-1.5 leading-relaxed"
+        >
+          {{ pdfError }}
+        </p>
+
+        <ul
+          v-if="workspaceStore.referencePdfs.length > 0"
+          class="space-y-2"
+          data-testid="workspace-pdf-list"
+        >
+          <li
+            v-for="pdf in workspaceStore.referencePdfs"
+            :key="pdf.id"
+            class="rounded-md border p-2.5 space-y-1 text-[11px]"
+            :class="pdf.enabled ? 'border-teal-200 bg-teal-50/30' : 'border-[#E2E8F0] bg-slate-50/70 opacity-75'"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <label class="flex items-start gap-2 min-w-0 cursor-pointer">
+                <input
+                  type="checkbox"
+                  :checked="pdf.enabled"
+                  class="mt-0.5 accent-[#0F766E] cursor-pointer"
+                  @change="handleTogglePdf(pdf.id)"
+                />
+                <span class="font-medium text-[#1E293B] break-all leading-snug">{{ pdf.fileName }}</span>
+              </label>
+              <button
+                type="button"
+                title="移除此參考 PDF"
+                class="text-slate-400 hover:text-[#DC2626] p-0.5 rounded cursor-pointer shrink-0"
+                @click="handleRemovePdf(pdf.id)"
+              >
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            <div class="text-[10px] text-[#64748B] pl-5">
+              {{ pdf.pageCount }} 頁 · {{ pdf.chunks.length }} 段落 · {{ pdf.enabled ? '已啟用檢索' : '已暫停' }}
+            </div>
+          </li>
+        </ul>
+
+        <div
+          v-else
+          class="text-[11px] text-[#94A3B8] border border-dashed border-[#CBD5E1] rounded-md p-3 text-center"
+        >
+          尚未掛載參考 PDF（可自由上傳法規、手冊或 SOP 參考）。
+        </div>
+      </section>
+    </aside>
 
     <!-- Center Column: Agent Workspace & Analysis Result -->
     <section
@@ -382,13 +674,19 @@ onBeforeUnmount(() => {
               />
               <StatusBadge
                 v-if="knowledgeStore.customArticles.length > 0"
-                :label="`已掛載擴充知識 ${knowledgeStore.customArticles.length} 筆`"
+                :label="`擴充知識 ${knowledgeStore.customArticles.length} 筆`"
+                tone="primary"
+                :show-dot="false"
+              />
+              <StatusBadge
+                v-if="enabledPdfCount > 0"
+                :label="`參考 PDF ${enabledPdfCount} 份`"
                 tone="primary"
                 :show-dot="false"
               />
             </div>
             <p class="text-[11px] text-[#64748B]">
-              Single Agent Architecture（OpenAI Responses API + Tool Calling）
+              Single Agent Architecture（OpenAI Responses API + Tool Calling + PDF 頁碼檢索）
             </p>
           </div>
         </div>
@@ -436,7 +734,7 @@ onBeforeUnmount(() => {
           <div class="space-y-1.5">
             <div class="text-xs font-semibold text-[#1E293B]">工作台說明</div>
             <p class="text-sm text-[#334155] leading-relaxed">
-              請描述欲分析的作業情境，例如廠區設備維修、高處作業或化學品輸送作業。
+              可直接輸入任何職安作業情境、半導體特氣／SEMI S2、無人機巡檢、風險評估或勞動法令問題，或於左側掛載個人參考 PDF 一起檢索分析。
             </p>
             <p
               v-if="!isAgentEnabled"
@@ -454,7 +752,7 @@ onBeforeUnmount(() => {
         >
           {{
             isAgentEnabled
-              ? '尚未開始分析對話，請選擇左側預設情境或於下方輸入作業描述。'
+              ? '尚未開始分析對話，請直接於下方輸入問題，或選擇範例情境快速帶入。'
               : '目前尚無對話紀錄（Live Agent 未啟用，不會產生模擬回覆）。'
           }}
         </div>
@@ -501,9 +799,31 @@ onBeforeUnmount(() => {
 
       <!-- Input Area -->
       <form class="p-5 space-y-3 border-b border-[#E2E8F0]" @submit.prevent="handleSubmitAnalysis">
-        <label for="workspace-scenario-input" class="block text-xs font-semibold text-[#1E293B]">
-          作業情境描述輸入
-        </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label for="workspace-scenario-input" class="block text-xs font-semibold text-[#1E293B]">
+            作業情境或法規提問輸入
+          </label>
+
+          <!-- Optional Scenario Preset Selector (blank by default) -->
+          <div class="flex items-center gap-2">
+            <label for="scenario-preset-select" class="text-[11px] text-[#64748B] whitespace-nowrap">
+              範例情境（選填）：
+            </label>
+            <select
+              id="scenario-preset-select"
+              :value="selectedScenarioId"
+              data-testid="scenario-preset-select"
+              class="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs text-[#334155] focus:border-[#0F766E] focus:outline-none max-w-[260px]"
+              @change="handleScenarioSelectChange"
+            >
+              <option value="">— 不套用範例（自由輸入）—</option>
+              <option v-for="(preset, idx) in scenarioPresets" :key="preset.id" :value="preset.id">
+                {{ idx + 1 }}. {{ preset.title }}（{{ preset.category }}）
+              </option>
+            </select>
+          </div>
+        </div>
+
         <textarea
           id="workspace-scenario-input"
           ref="textareaRef"
@@ -511,7 +831,7 @@ onBeforeUnmount(() => {
           rows="4"
           data-testid="workspace-input"
           class="w-full rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#1E293B] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:outline-none resize-y"
-          placeholder="請描述欲分析的作業情境，例如廠區設備維修、高處作業或化學品輸送作業。"
+          placeholder="請直接輸入想分析的作業情境、半導體特氣／無人機／風險評估或勞動法令問題..."
         />
 
         <div class="flex items-center justify-between gap-4">
@@ -520,7 +840,7 @@ onBeforeUnmount(() => {
               isAgentEnabled
                 ? conversationId
                   ? '多輪對話已連結（可直接補充現場條件繼續分析）'
-                  : '送出後將由 Single Agent 自主呼叫知識庫工具進行初篩'
+                  : '送出後將由 Single Agent 自主檢索官方知識庫與掛載 PDF'
                 : 'Live Agent 尚未啟用，將於後端設定完成後開放。'
             }}
           </p>
@@ -530,10 +850,10 @@ onBeforeUnmount(() => {
               type="button"
               data-testid="clear-workspace-btn"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-medium text-[#475569] hover:bg-slate-50 transition-colors cursor-pointer"
-              @click="handleClearConversation"
+              @click="handleStartNewConversation"
             >
               <Eraser class="h-3.5 w-3.5" aria-hidden="true" />
-              <span>清除對話</span>
+              <span>清除畫面</span>
             </button>
 
             <button
@@ -572,7 +892,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="text-xs text-[#64748B] leading-relaxed">
-            當現場環境參數、能量隔離狀態或防護具資訊不足時，Agent 將於此處列出待確認問題（點擊可填入回覆）。
+            當現場環境參數、能量隔離狀態或法規前提不足時，Agent 將於此處列出待確認問題（點擊可填入回覆）。
           </p>
 
           <ul v-if="analysis && analysis.clarificationQuestions.length > 0" class="space-y-2">
@@ -614,15 +934,36 @@ onBeforeUnmount(() => {
               {{ analysis.scenarioSummary }}
             </div>
 
+            <div
+              v-if="analysis.insufficientDataNotice"
+              data-testid="insufficient-data-notice"
+              class="bg-amber-50 border border-amber-200 rounded p-2.5 text-[#92400E] leading-relaxed"
+            >
+              <strong>資料不足提醒：</strong>{{ analysis.insufficientDataNotice }}
+            </div>
+
             <div v-if="analysis.identifiedHazards.length > 0" class="space-y-2">
               <div
                 v-for="(hazard, idx) in analysis.identifiedHazards"
                 :key="idx"
                 class="border border-[#E2E8F0] rounded p-3 space-y-1.5"
               >
-                <div class="font-semibold text-[#1E293B] flex items-center gap-1.5">
+                <div class="font-semibold text-[#1E293B] flex flex-wrap items-center gap-1.5">
                   <ShieldAlert class="h-3.5 w-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
+                  <span
+                    v-if="hazard.hazardId"
+                    class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[#0F766E] text-[10px] font-mono"
+                  >
+                    {{ hazard.hazardId }}
+                  </span>
                   <span>{{ hazard.hazardType }}</span>
+                  <span
+                    v-if="getTemporalScopeLabel(hazard.temporalScope)"
+                    class="px-1.5 py-0.5 rounded border text-[10px] font-medium"
+                    :class="getTemporalScopeLabel(hazard.temporalScope)?.className"
+                  >
+                    {{ getTemporalScopeLabel(hazard.temporalScope)?.text }}
+                  </span>
                 </div>
                 <p class="text-[#475569] leading-relaxed">{{ hazard.description }}</p>
                 <p class="text-[11px] text-[#DC2626]">可能後果：{{ hazard.potentialConsequence }}</p>
@@ -772,6 +1113,7 @@ onBeforeUnmount(() => {
             <div class="text-[#64748B]">發布機關：{{ src.publisher }}（{{ src.updatedAt }}）</div>
             <p class="text-[#475569] leading-relaxed">{{ src.citationSummary }}</p>
             <a
+              v-if="src.officialUrl && src.officialUrl.startsWith('https://')"
               :href="src.officialUrl"
               target="_blank"
               rel="noopener noreferrer"
@@ -780,6 +1122,9 @@ onBeforeUnmount(() => {
               <span>查閱官方來源</span>
               <ExternalLink class="h-3 w-3" aria-hidden="true" />
             </a>
+            <span v-else class="inline-block text-[10px] text-[#64748B] pt-0.5">
+              本機掛載參考文件（無公開網址）
+            </span>
           </li>
         </ul>
 

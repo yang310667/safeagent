@@ -12,14 +12,38 @@ export interface ConfigResponse {
   version: string;
 }
 
+export interface WorkspacePdfChunk {
+  id: string;
+  pageNumber: number;
+  text: string;
+}
+
+export interface WorkspacePdfReferencePayload {
+  id: string;
+  fileName: string;
+  pageCount: number;
+  chunks: WorkspacePdfChunk[];
+}
+
+export interface WorkspacePdfReference extends WorkspacePdfReferencePayload {
+  charCount: number;
+  uploadedAt: string;
+  enabled: boolean;
+}
+
 export interface AgentChatRequest {
   message: string;
   conversationId: string | null;
   customKnowledge?: KnowledgeArticle[];
+  referencePdfs?: WorkspacePdfReferencePayload[];
 }
 
+export type TemporalHazardScope = 'current_operation' | 'future_operation' | 'speculative';
+
 export interface IdentifiedHazardItem {
+  hazardId?: StandardHazardId | '';
   hazardType: string;
+  temporalScope?: TemporalHazardScope;
   description: string;
   potentialConsequence: string;
   recommendedControls: string[];
@@ -32,6 +56,7 @@ export interface AgentStructuredAnalysis {
   clarificationQuestions: string[];
   recommendedActions: string[];
   limitationsNotice: string;
+  insufficientDataNotice?: string;
   preliminaryReportMarkdown?: string;
 }
 
@@ -56,6 +81,8 @@ export interface ApiErrorResponse {
 
 export type AgentToolName =
   | 'search_safety_knowledge'
+  | 'lookup_law_article'
+  | 'search_reference_pdfs'
   | 'search_accident_cases'
   | 'identify_hazards'
   | 'calculate_risk'
@@ -301,6 +328,20 @@ export type ExamModuleCode =
   | 'G_CRAM'
   | 'H_APPENDIX';
 
+export type KnowledgeProcessingDecision =
+  | 'KEEP'
+  | 'SIMPLIFY'
+  | 'MERGE'
+  | 'VISUALIZE'
+  | 'REFERENCE'
+  | 'OMIT';
+
+export type StudySimplificationLevel =
+  | '極簡模式'
+  | '重點模式'
+  | '完整學習模式'
+  | '原文參考模式';
+
 export type StudyPurposeOption =
   | '證照考試準備'
   | '學校課程複習'
@@ -348,6 +389,7 @@ export interface StudyLabPreferences {
   examType: string;
   learnerLevel: LearnerLevelOption;
   depth: StudyDepthOption;
+  simplificationLevel?: StudySimplificationLevel;
   presentations: StudyPresentationOption[];
   includeFlashcardsAndQuiz: boolean;
   allowExternalSupplement: boolean;
@@ -367,6 +409,7 @@ export interface StudyLabPhase1Analysis {
   substantiveNumbersFound: string[];
   legalApplicabilityDatesFound: string[];
   historicalBackgroundDatesFiltered: string[];
+  duplicateGroupsDetected?: number;
   tableCandidates: string[];
   diagramCandidates: string[];
   quizCandidates: string[];
@@ -417,6 +460,18 @@ export interface StudyKnowledgeUnit {
   secondaryTags?: KnowledgeUnitCategory[];
   examModule: ExamModuleCode;
   learningPriority: 1 | 2 | 3;
+  // V4 First-layer quick grasp fields
+  oneLineSummary?: string;
+  plainExplanation?: string;
+  keyTakeaways?: string[];
+  mustMemorize?: string[];
+  comparisonData?: {
+    title: string;
+    headers: string[];
+    rows: string[][];
+    takeaway?: string;
+  };
+  // Core / shared & second-layer deep fields
   coreConcept: string;
   explanation: string;
   definitions?: string[];
@@ -426,6 +481,11 @@ export interface StudyKnowledgeUnit {
   visualData?: StudyKnowledgeVisualData;
   commonMistakes: string[];
   examples: string[];
+  detailedExplanation?: string;
+  // Third-layer original / reference & V4 triage audit metadata
+  originalText?: string;
+  processingDecision?: KnowledgeProcessingDecision;
+  processingReason?: string;
   memoryTip?: string;
   quiz?: StudyQuizQuestion[];
   sourcePages: number[];
@@ -435,6 +495,23 @@ export interface StudyKnowledgeUnit {
     lawVersion?: string;
     backgroundNotes?: string[];
   };
+}
+
+export interface StudyParagraphAnalysisRecord {
+  id: string;
+  sourcePages: number[];
+  rawSnippet: string;
+  decision: KnowledgeProcessingDecision;
+  reason: string;
+  targetTopic?: string;
+}
+
+export interface StudyChapterQuickReview {
+  chapterSummaryOneLine: string;
+  mustUnderstandConcepts: string[];
+  mustMemorizeNumbers: StudyMandatoryNumberRow[];
+  commonConfusions: string[];
+  thirtySecondCramNotes: string[];
 }
 
 export interface StudyBackgroundMetadataItem {
@@ -465,6 +542,8 @@ export interface StudyGuideStructurePayload {
   overview: string;
   generationStage?: 'prototypes' | 'full';
   knowledgeUnits?: StudyKnowledgeUnit[];
+  chapterQuickReview?: StudyChapterQuickReview;
+  paragraphAnalyses?: StudyParagraphAnalysisRecord[];
   comparisonTables?: StudyComparisonTable[];
   diagrams?: StudyVisualDiagram[];
   mandatoryNumbers?: StudyMandatoryNumberRow[];
@@ -546,17 +625,23 @@ export interface ScenarioPreset {
   disclaimer: string;
 }
 
-export type KnowledgeCategory =
-  | '職安基礎'
-  | '職業安全衛生法規'
-  | '危害辨識'
-  | '風險評估'
-  | '製程安全'
-  | '機械安全'
-  | '電氣安全'
-  | '高處作業'
-  | '化學品安全'
-  | '智慧工安';
+export const ALL_KNOWLEDGE_CATEGORIES = [
+  '職安基礎',
+  '職業安全衛生法規',
+  '勞動法令',
+  '危害辨識',
+  '風險評估',
+  '製程安全',
+  '半導體安全',
+  '機械安全',
+  '電氣安全',
+  '高處作業',
+  '化學品安全',
+  '智慧工安',
+  '無人機作業',
+] as const;
+
+export type KnowledgeCategory = (typeof ALL_KNOWLEDGE_CATEGORIES)[number];
 
 export type KnowledgeEntryType = 'regulation' | 'guideline';
 
@@ -650,4 +735,282 @@ export interface HazardCatalogResponse {
 
 export type RiskLevel = 'low' | 'medium' | 'high';
 
+export const GUESTBOOK_CATEGORIES = ['使用建議', '法規補充', '職安交流', '一般留言'] as const;
+
+export type GuestbookCategory = (typeof GUESTBOOK_CATEGORIES)[number];
+
+export interface GuestbookMessage {
+  id: string;
+  authorName: string;
+  affiliation: string;
+  category: GuestbookCategory;
+  content: string;
+  createdAt: string;
+}
+
+export interface GuestbookListResponse {
+  items: GuestbookMessage[];
+  total: number;
+  storageMode: 'd1' | 'unconfigured';
+  adminDeleteEnabled: boolean;
+}
+
+export interface GuestbookCreateRequest {
+  authorName: string;
+  affiliation?: string;
+  category: GuestbookCategory;
+  content: string;
+  /** Honeypot field for basic anti-bot protection; must remain empty for valid submissions. */
+  website?: string;
+}
+
+export interface GuestbookCreateResponse {
+  item: GuestbookMessage;
+}
+
+export interface GuestbookDeleteResponse {
+  deletedId: string;
+}
+
+// ============================================================================
+// SafeAgent 2.0 — Phase 1: Standardized Hazards, Official Laws, Rules & Datasets
+// ============================================================================
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export type LawEffectiveStatus = 'effective' | 'not_yet_effective' | 'unknown';
+
+export type DatasetSourceType = 'public_case' | 'synthetic_ai';
+
+export type DatasetSplit = 'training' | 'validation' | 'test';
+
+export const STANDARD_HAZARDS = [
+  {
+    id: 'HAZ-01',
+    name: '高處墜落',
+    aliases: ['墜落', '滾落', '墜落、滾落', '高架墜落', '屋頂踏穿', '高處墜落'],
+  },
+  {
+    id: 'HAZ-02',
+    name: '物體飛落',
+    aliases: ['物體飛落', '飛落', '掉落物', '工具掉落', '飛散'],
+  },
+  {
+    id: 'HAZ-03',
+    name: '感電',
+    aliases: ['感電', '觸電', '漏電', '電弧', '活線接觸'],
+  },
+  {
+    id: 'HAZ-04',
+    name: '捲夾及機械危害',
+    aliases: ['被夾、被捲', '被夾', '被捲', '捲夾', '機械危害', '切割擦傷'],
+  },
+  {
+    id: 'HAZ-05',
+    name: '火災爆炸',
+    aliases: ['火災與爆炸', '火災', '爆炸', '閃燃', '粉塵爆炸', '自燃'],
+  },
+  {
+    id: 'HAZ-06',
+    name: '化學品暴露',
+    aliases: ['有害物接觸', '化學品暴露', '腐蝕', '酸鹼噴濺', '毒氣吸入', '有機溶劑中毒'],
+  },
+  {
+    id: 'HAZ-07',
+    name: '缺氧',
+    aliases: ['缺氧窒息', '缺氧', '局限空間缺氧', '窒息'],
+  },
+  {
+    id: 'HAZ-08',
+    name: '倒塌崩塌',
+    aliases: ['物體倒塌、崩塌', '倒塌', '崩塌', '施工架倒塌', '開挖崩塌'],
+  },
+  {
+    id: 'HAZ-09',
+    name: '車輛與吊掛危害',
+    aliases: ['車輛撞擊', '吊掛危害', '堆高機', '起重機', '吊掛物掉落', '車輛與吊掛危害'],
+  },
+  {
+    id: 'HAZ-10',
+    name: '滑倒及絆倒',
+    aliases: ['跌倒', '滑倒', '絆倒', '滑倒及絆倒', '油水濕滑'],
+  },
+] as const;
+
+export type StandardHazardId = (typeof STANDARD_HAZARDS)[number]['id'];
+export type StandardHazardName = (typeof STANDARD_HAZARDS)[number]['name'];
+
+export const STANDARD_WORK_TYPES = [
+  '高處與屋頂作業',
+  '營造施工架與開挖作業',
+  '機械設備維修保養',
+  '電氣設備檢修與配電作業',
+  '化學品與特殊氣體處置',
+  '局限空間與儲槽作業',
+  '吊掛搬運與廠區車輛作業',
+  '無人機空拍與智慧巡檢',
+  '一般廠區與承攬共同作業',
+] as const;
+
+export type StandardWorkType = (typeof STANDARD_WORK_TYPES)[number];
+
+export interface OfficialLawVersion {
+  versionId: string;
+  amendedDate: string;
+  effectiveDate: string | null;
+  effectiveStatus: LawEffectiveStatus;
+  effectiveNote: string;
+  isLatest: boolean;
+  articleCount: number;
+  contentHash: string;
+}
+
+export interface OfficialLawArticle {
+  id: string;
+  pcode: string;
+  lawName: string;
+  versionId: string;
+  chapter: string;
+  articleNo: string;
+  articleNoNormalized: string;
+  content: string;
+  amendedDate: string;
+  effectiveDate: string | null;
+  effectiveStatus: LawEffectiveStatus;
+  effectiveNote: string;
+  sourceUrl: string;
+  importedAt: string;
+  reviewStatus: ReviewStatus;
+  contentHash: string;
+}
+
+export interface OfficialLawDocument {
+  schemaVersion: string;
+  pcode: string;
+  lawName: string;
+  lawCategory: string;
+  source: {
+    datasetName: string;
+    officialUrl: string;
+    openDataUrls: string[];
+    importedAt: string;
+    importMethod: 'official_xml' | 'official_zip' | 'local_xml';
+  };
+  reviewStatus: ReviewStatus;
+  versions: OfficialLawVersion[];
+  articles: OfficialLawArticle[];
+}
+
+export interface OfficialLawSummary {
+  pcode: string;
+  lawName: string;
+  lawCategory: string;
+  latestVersionId: string;
+  latestAmendedDate: string;
+  effectiveStatus: LawEffectiveStatus;
+  articleCount: number;
+  officialUrl: string;
+  importedAt: string;
+  reviewStatus: ReviewStatus;
+}
+
+export interface OfficialLawsListResponse {
+  items: OfficialLawSummary[];
+  total: number;
+}
+
+export interface OfficialLawArticlesResponse {
+  law: OfficialLawSummary;
+  versions: OfficialLawVersion[];
+  items: OfficialLawArticle[];
+  total: number;
+}
+
+export interface HazardRelationItem {
+  id: string;
+  workType: StandardWorkType;
+  equipmentOrTask: string[];
+  hazardIds: StandardHazardId[];
+  relatedLawArticleIds: string[];
+  missingInfoChecklist: string[];
+  source: {
+    title: string;
+    officialUrl: string;
+    version: string;
+    updatedAt: string;
+  };
+  reviewStatus: ReviewStatus;
+}
+
+export interface SafetyRuleItem {
+  id: string;
+  title: string;
+  workTypes: StandardWorkType[];
+  hazardIds: StandardHazardId[];
+  triggerConditions: string[];
+  mandatoryChecks: string[];
+  requiredLawArticleIds: string[];
+  severityGuidance: string;
+  source: {
+    title: string;
+    officialUrl: string;
+    version: string;
+    updatedAt: string;
+  };
+  reviewStatus: ReviewStatus;
+}
+
+export interface DatasetRecord {
+  id: string;
+  title: string;
+  workType: StandardWorkType;
+  scenarioText: string;
+  hazardIds: StandardHazardId[];
+  missingInfo: string[];
+  verifiedLawArticleIds: string[];
+  dataSourceType: DatasetSourceType;
+  split: DatasetSplit;
+  reviewStatus: ReviewStatus;
+  reviewerNote: string;
+  source: {
+    title: string;
+    officialUrl: string;
+    version: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DatasetDistributionStats {
+  total: number;
+  byHazard: Array<{
+    hazardId: StandardHazardId;
+    hazardName: StandardHazardName;
+    total: number;
+    approved: number;
+  }>;
+  byReviewStatus: Record<ReviewStatus, number>;
+  bySplit: Record<DatasetSplit, number>;
+  bySourceType: Record<DatasetSourceType, number>;
+}
+
+export interface DatasetListResponse {
+  items: DatasetRecord[];
+  stats: DatasetDistributionStats;
+  storageNotice: string;
+}
+
+export interface DatasetSuggestRequest {
+  workType: StandardWorkType;
+  topicHint?: string;
+  focusHazardIds?: StandardHazardId[];
+}
+
+export interface DatasetSuggestResponse {
+  candidate: DatasetRecord;
+  model: string;
+  notice: string;
+}
+
 export * from './risk-matrix';
+export * from './mermaid';

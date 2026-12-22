@@ -8,6 +8,8 @@ import type {
   KnowledgeVisualType,
   StudyLabPhase1Analysis,
   StudyMaterialSourceType,
+  WorkspacePdfChunk,
+  WorkspacePdfReference,
 } from '@safeagent/shared';
 
 export interface ParsedKnowledgeDraft {
@@ -46,12 +48,15 @@ function extractKeyPointsFromText(text: string): string[] {
 }
 
 export function detectSuggestedCategory(text: string): KnowledgeCategory {
+  if (/無人機|UAV|遙控無人機|空拍|民用航空法/.test(text)) return '無人機作業';
+  if (/半導體|晶圓|SEMI\s*S2|矽甲烷|SiH4|特氣|氣體櫃|無塵室/.test(text)) return '半導體安全';
+  if (/勞動基準法|勞基法|職災保險|性別平等工作法|勞動檢查法|勞工健康保護/.test(text)) return '勞動法令';
   if (/高處|高架|屋頂|安全帶|墜落/.test(text)) return '高處作業';
   if (/感電|電氣|配電|漏電|接地/.test(text)) return '電氣安全';
   if (/機械|輸送帶|捲夾|護罩|上鎖|LOTO/.test(text)) return '機械安全';
   if (/化學|SDS|腐蝕|酸|氯氣|毒/.test(text)) return '化學品安全';
   if (/局限空間|缺氧|儲槽|製程/.test(text)) return '製程安全';
-  if (/風險評估|矩陣|嚴重度|可能性/.test(text)) return '風險評估';
+  if (/風險評估|矩陣|嚴重度|可能性|CCB|HAZOP|ISO\s*45001/.test(text)) return '風險評估';
   if (/職業安全衛生法|設施規則|第\d+條/.test(text)) return '職業安全衛生法規';
   return '職安基礎';
 }
@@ -457,6 +462,30 @@ export function classifyKnowledgeText(text: string): {
   return { category: primary, secondaryTags: secondary, visualType };
 }
 
+export function countDuplicatePageSegments(rawTextWithPageMarkers: string): number {
+  const blocks = rawTextWithPageMarkers
+    .split(/\[(?:PDF|文件)\s*第\s*\d+\s*頁\]/)
+    .map((b) =>
+      b
+        .replace(/^\s*\d+\s*$/gm, '')
+        .replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '')
+        .trim(),
+    )
+    .filter((b) => b.length >= 25);
+
+  const seenFingerprints = new Set<string>();
+  let dupes = 0;
+  for (const norm of blocks) {
+    const fingerprint = norm.slice(0, 120);
+    if (seenFingerprints.has(fingerprint)) {
+      dupes += 1;
+    } else {
+      seenFingerprints.add(fingerprint);
+    }
+  }
+  return dupes;
+}
+
 export function buildPhase1AnalysisFromText(params: {
   fileName: string;
   sourceType: StudyMaterialSourceType;
@@ -549,6 +578,7 @@ export function buildPhase1AnalysisFromText(params: {
     substantiveNumbersFound: Array.from(substantiveSet).slice(0, 24),
     legalApplicabilityDatesFound: Array.from(applicabilitySet).slice(0, 12),
     historicalBackgroundDatesFiltered: Array.from(historicalSet).slice(0, 16),
+    duplicateGroupsDetected: countDuplicatePageSegments(params.rawTextWithPageMarkers),
     tableCandidates,
     diagramCandidates,
     quizCandidates,
@@ -629,4 +659,144 @@ export async function analyzeDocumentForStudyLab(file: File): Promise<StudyLabPh
     unreadableOrScannedPages: [],
     rawTextWithPageMarkers: `[文件第 1 頁]\n${extracted.text}`,
   });
+}
+
+const PDF_REF_CHUNK_TARGET_CHARS = 900;
+const PDF_REF_MAX_PAGES = 60;
+const PDF_REF_MAX_CHUNKS = 120;
+
+export function buildPdfChunksFromPages(
+  pages: Array<{ pageNumber: number; text: string }>,
+): WorkspacePdfChunk[] {
+  const chunks: WorkspacePdfChunk[] = [];
+  for (const page of pages) {
+    const cleaned = page.text.trim();
+    if (!cleaned) continue;
+
+    if (cleaned.length <= PDF_REF_CHUNK_TARGET_CHARS) {
+      chunks.push({
+        id: `p${page.pageNumber}-c1`,
+        pageNumber: page.pageNumber,
+        text: cleaned,
+      });
+    } else {
+      const paragraphs = cleaned.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+      let buffer = '';
+      let subIdx = 1;
+      for (const para of paragraphs) {
+        if (buffer && buffer.length + para.length + 1 > PDF_REF_CHUNK_TARGET_CHARS) {
+          chunks.push({
+            id: `p${page.pageNumber}-c${subIdx++}`,
+            pageNumber: page.pageNumber,
+            text: buffer.trim(),
+          });
+          buffer = para;
+        } else {
+          buffer = buffer ? `${buffer}\n${para}` : para;
+        }
+        while (buffer.length > PDF_REF_CHUNK_TARGET_CHARS + 200) {
+          chunks.push({
+            id: `p${page.pageNumber}-c${subIdx++}`,
+            pageNumber: page.pageNumber,
+            text: buffer.slice(0, PDF_REF_CHUNK_TARGET_CHARS).trim(),
+          });
+          buffer = buffer.slice(PDF_REF_CHUNK_TARGET_CHARS).trim();
+        }
+      }
+      if (buffer.trim()) {
+        chunks.push({
+          id: `p${page.pageNumber}-c${subIdx++}`,
+          pageNumber: page.pageNumber,
+          text: buffer.trim(),
+        });
+      }
+    }
+
+    if (chunks.length >= PDF_REF_MAX_CHUNKS) {
+      break;
+    }
+  }
+  return chunks.slice(0, PDF_REF_MAX_CHUNKS);
+}
+
+export interface ParsedPdfReferenceResult {
+  document: WorkspacePdfReference;
+  scannedPagesCount: number;
+  truncatedByPageLimit: boolean;
+}
+
+export async function parsePdfReferenceFile(file: File): Promise<ParsedPdfReferenceResult> {
+  if (!/\.pdf$/i.test(file.name)) {
+    throw new Error('請選擇 .pdf 格式檔案');
+  }
+
+  const buffer = await file.arrayBuffer();
+  const [pdfjs, workerModule] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
+
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await loadingTask.promise;
+  const maxPages = Math.min(pdf.numPages, PDF_REF_MAX_PAGES);
+  const extractedPages: Array<{ pageNumber: number; text: string }> = [];
+  let scannedPagesCount = 0;
+
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const page = await pdf.getPage(pageNo);
+    const content = await page.getTextContent();
+    const pageLines: string[] = [];
+    let currentLine = '';
+    let lastY: number | null = null;
+
+    for (const item of content.items) {
+      if (!('str' in item)) continue;
+      const str = item.str;
+      const y =
+        'transform' in item && Array.isArray(item.transform)
+          ? Number(item.transform[5])
+          : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+        if (currentLine.trim()) pageLines.push(currentLine.trim());
+        currentLine = str;
+      } else {
+        currentLine += (currentLine && str && !currentLine.endsWith(' ') ? ' ' : '') + str;
+      }
+      if (y !== null) lastY = y;
+    }
+    if (currentLine.trim()) pageLines.push(currentLine.trim());
+
+    const cleanedPageText = cleanAndReflowPdfLines(pageLines);
+    if (cleanedPageText.replace(/\s+/g, '').length < 15) {
+      scannedPagesCount += 1;
+    } else {
+      extractedPages.push({ pageNumber: pageNo, text: cleanedPageText });
+    }
+  }
+
+  const chunks = buildPdfChunksFromPages(extractedPages);
+  const charCount = chunks.reduce((sum, chunk) => sum + chunk.text.length, 0);
+
+  if (chunks.length === 0 || charCount < 20) {
+    throw new Error(
+      '此 PDF 未擷取到足夠的可讀文字，可能為掃描圖片檔或受保護 PDF，建議先進行 OCR 文字辨識後再上傳。',
+    );
+  }
+
+  const doc: WorkspacePdfReference = {
+    id: `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    fileName: file.name,
+    pageCount: pdf.numPages,
+    charCount,
+    uploadedAt: new Date().toISOString(),
+    enabled: true,
+    chunks,
+  };
+
+  return {
+    document: doc,
+    scannedPagesCount,
+    truncatedByPageLimit: pdf.numPages > PDF_REF_MAX_PAGES,
+  };
 }

@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type {
-  HazardCatalogItem,
-  KnowledgeArticle,
-  KnowledgeCategory,
-  KnowledgeEntryType,
+import {
+  ALL_KNOWLEDGE_CATEGORIES,
+  type HazardCatalogItem,
+  type KnowledgeArticle,
+  type KnowledgeCategory,
+  type KnowledgeEntryType,
+  type LawEffectiveStatus,
+  type OfficialLawArticle,
+  type OfficialLawSummary,
+  type OfficialLawVersion,
 } from '@safeagent/shared';
 import {
   BookOpen,
@@ -23,25 +28,15 @@ import {
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiClientError } from '@/services/api-client';
 import { fetchHazards, fetchKnowledgeArticles } from '@/services/knowledge.service';
+import { fetchOfficialLawArticles } from '@/services/laws.service';
 import { useKnowledgeStore } from '@/stores/knowledge';
 import { parseUploadedKnowledgeFile } from '@/utils/document-parser';
 
-type ViewMode = 'articles' | 'hazards';
+type ViewMode = 'articles' | 'official_laws' | 'hazards';
 
 const knowledgeStore = useKnowledgeStore();
 
-const categories: KnowledgeCategory[] = [
-  '職安基礎',
-  '職業安全衛生法規',
-  '危害辨識',
-  '風險評估',
-  '製程安全',
-  '機械安全',
-  '電氣安全',
-  '高處作業',
-  '化學品安全',
-  '智慧工安',
-];
+const categories: KnowledgeCategory[] = [...ALL_KNOWLEDGE_CATEGORIES];
 
 const viewMode = ref<ViewMode>('articles');
 const searchQuery = ref('');
@@ -52,6 +47,14 @@ const builtInArticles = ref<KnowledgeArticle[]>([]);
 const hazards = ref<HazardCatalogItem[]>([]);
 const selectedArticleId = ref<string | null>(null);
 const selectedHazardId = ref<string | null>(null);
+
+// Official XML Law Articles (Phase 1 v2)
+const officialLawSummary = ref<OfficialLawSummary | null>(null);
+const officialLawVersions = ref<OfficialLawVersion[]>([]);
+const officialLawArticles = ref<OfficialLawArticle[]>([]);
+const selectedOfficialArticleId = ref<string | null>(null);
+const lawArticleNoFilter = ref('');
+const lawEffectiveStatusFilter = ref<LawEffectiveStatus | ''>('');
 
 const isLoading = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -112,9 +115,29 @@ const selectedHazard = computed<HazardCatalogItem | null>(() => {
   return hazards.value.find((item) => item.id === selectedHazardId.value) ?? hazards.value[0];
 });
 
-const totalCount = computed<number>(() =>
-  viewMode.value === 'articles' ? articles.value.length : hazards.value.length,
-);
+const selectedOfficialArticle = computed<OfficialLawArticle | null>(() => {
+  if (!officialLawArticles.value.length) return null;
+  return (
+    officialLawArticles.value.find((item) => item.id === selectedOfficialArticleId.value) ??
+    officialLawArticles.value[0]
+  );
+});
+
+const totalCount = computed<number>(() => {
+  if (viewMode.value === 'articles') return articles.value.length;
+  if (viewMode.value === 'official_laws') return officialLawArticles.value.length;
+  return hazards.value.length;
+});
+
+function getEffectiveStatusLabel(status: LawEffectiveStatus): { text: string; className: string } {
+  if (status === 'effective') {
+    return { text: '已生效', className: 'bg-green-100 text-[#15803D]' };
+  }
+  if (status === 'not_yet_effective') {
+    return { text: '尚未生效', className: 'bg-amber-100 text-[#B45309]' };
+  }
+  return { text: '生效狀態不明', className: 'bg-slate-200 text-[#475569]' };
+}
 
 function getEntryTypeLabel(type: KnowledgeEntryType): string {
   return type === 'regulation' ? '法規標準' : '官方指引';
@@ -249,6 +272,21 @@ async function loadKnowledge(): Promise<void> {
       if (!selectedArticleId.value || !articles.value.some((a) => a.id === selectedArticleId.value)) {
         selectedArticleId.value = articles.value[0]?.id ?? null;
       }
+    } else if (viewMode.value === 'official_laws') {
+      const response = await fetchOfficialLawArticles(
+        'N0060001',
+        {
+          q: searchQuery.value,
+          articleNo: lawArticleNoFilter.value,
+          effectiveStatus: lawEffectiveStatusFilter.value,
+        },
+        undefined,
+        controller.signal,
+      );
+      officialLawSummary.value = response.law;
+      officialLawVersions.value = response.versions;
+      officialLawArticles.value = response.items;
+      selectedOfficialArticleId.value = response.items[0]?.id ?? null;
     } else {
       const response = await fetchHazards(
         {
@@ -301,6 +339,8 @@ function resetFilters(): void {
   searchQuery.value = '';
   selectedCategory.value = '全部';
   selectedEntryType.value = '';
+  lawArticleNoFilter.value = '';
+  lawEffectiveStatusFilter.value = '';
   void loadKnowledge();
 }
 
@@ -370,6 +410,21 @@ onBeforeUnmount(() => {
             @click="selectViewMode('articles')"
           >
             法規與指引
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="viewMode === 'official_laws'"
+            data-testid="tab-official-laws"
+            class="px-3 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer"
+            :class="
+              viewMode === 'official_laws'
+                ? 'bg-[#0F766E] text-white'
+                : 'text-[#475569] hover:text-[#1E293B]'
+            "
+            @click="selectViewMode('official_laws')"
+          >
+            官方法規原文
           </button>
           <button
             type="button"
@@ -621,7 +676,39 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div class="space-y-2">
+      <div v-if="viewMode === 'official_laws'" class="flex flex-wrap items-center gap-3 pt-1">
+        <div class="flex items-center gap-1.5 text-xs">
+          <label for="law-art-no-filter" class="text-[#475569] font-medium">精確條號：</label>
+          <input
+            id="law-art-no-filter"
+            v-model="lawArticleNoFilter"
+            type="text"
+            data-testid="official-law-article-no-input"
+            placeholder="例如：6、15-1、26"
+            class="w-36 rounded border border-[#CBD5E1] px-2.5 py-1 text-xs focus:border-[#0F766E] focus:outline-none"
+            @keyup.enter="loadKnowledge"
+          />
+        </div>
+        <div class="flex items-center gap-1.5 text-xs">
+          <label for="law-eff-filter" class="text-[#475569] font-medium">生效狀態：</label>
+          <select
+            id="law-eff-filter"
+            v-model="lawEffectiveStatusFilter"
+            class="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs"
+            @change="loadKnowledge"
+          >
+            <option value="">全部狀態</option>
+            <option value="effective">已生效</option>
+            <option value="not_yet_effective">尚未生效</option>
+            <option value="unknown">生效狀態不明</option>
+          </select>
+        </div>
+        <div v-if="officialLawSummary" class="text-xs text-[#0F766E] font-medium ml-auto">
+          {{ officialLawSummary.lawName }}（{{ officialLawSummary.pcode }}）· 版本 {{ officialLawSummary.latestVersionId }} · 共 {{ officialLawSummary.articleCount }} 條
+        </div>
+      </div>
+
+      <div v-else class="space-y-2">
         <div class="text-xs font-semibold text-[#475569]">知識分類</div>
         <div class="flex flex-wrap gap-2">
           <button
@@ -698,6 +785,114 @@ onBeforeUnmount(() => {
         顯示全部知識條目
       </button>
     </section>
+
+    <!-- Official XML Law Articles Master-Detail View (Phase 1 v2) -->
+    <div
+      v-else-if="viewMode === 'official_laws'"
+      data-testid="official-laws-view"
+      class="grid grid-cols-12 gap-6 items-start"
+    >
+      <section class="col-span-5 bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-3">
+        <div class="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+          <h3 class="text-sm font-semibold text-[#1E293B] flex items-center gap-2">
+            <BookOpen class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>{{ officialLawSummary?.lawName || '職業安全衛生法' }}（{{ officialLawArticles.length }} 條）</span>
+          </h3>
+          <span v-if="officialLawVersions.length > 0" class="text-[11px] font-mono text-[#64748B]">
+            {{ officialLawVersions.length }} 個版本
+          </span>
+        </div>
+
+        <ul class="space-y-2 max-h-[620px] overflow-y-auto pr-1" data-testid="official-law-article-list">
+          <li v-for="art in officialLawArticles" :key="art.id">
+            <button
+              type="button"
+              class="w-full text-left rounded-md border p-3 transition-colors cursor-pointer space-y-1"
+              :class="
+                selectedOfficialArticle?.id === art.id
+                  ? 'border-[#0F766E] bg-teal-50/50'
+                  : 'border-[#E2E8F0] bg-white hover:bg-slate-50'
+              "
+              @click="selectedOfficialArticleId = art.id"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-[#1E293B]">{{ art.articleNo }}</span>
+                <span
+                  class="text-[10px] px-1.5 py-0.5 rounded font-medium"
+                  :class="getEffectiveStatusLabel(art.effectiveStatus).className"
+                >
+                  {{ getEffectiveStatusLabel(art.effectiveStatus).text }}
+                </span>
+              </div>
+              <div v-if="art.chapter" class="text-[11px] text-[#0F766E]">{{ art.chapter }}</div>
+              <p class="text-[11px] text-[#64748B] line-clamp-2 leading-relaxed">{{ art.content }}</p>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="selectedOfficialArticle"
+        data-testid="official-law-article-detail"
+        class="col-span-7 bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4"
+      >
+        <div class="space-y-2 border-b border-[#E2E8F0] pb-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-[#334155]">
+              {{ selectedOfficialArticle.pcode }}
+            </span>
+            <span class="text-xs font-mono px-2 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200">
+              {{ selectedOfficialArticle.versionId }}
+            </span>
+            <span
+              class="text-xs px-2 py-0.5 rounded font-medium"
+              :class="getEffectiveStatusLabel(selectedOfficialArticle.effectiveStatus).className"
+            >
+              {{ getEffectiveStatusLabel(selectedOfficialArticle.effectiveStatus).text }}
+            </span>
+            <span class="text-xs px-2 py-0.5 rounded bg-green-50 text-[#15803D] border border-green-200">
+              審核：{{ selectedOfficialArticle.reviewStatus }}
+            </span>
+          </div>
+          <h3 class="text-base font-semibold text-[#1E293B]">
+            {{ selectedOfficialArticle.lawName }} {{ selectedOfficialArticle.articleNo }}
+          </h3>
+          <div class="text-xs text-[#64748B] flex flex-wrap gap-4">
+            <span v-if="selectedOfficialArticle.chapter">章節：{{ selectedOfficialArticle.chapter }}</span>
+            <span>修正日期：{{ selectedOfficialArticle.amendedDate }}</span>
+            <span v-if="selectedOfficialArticle.effectiveDate">生效日期：{{ selectedOfficialArticle.effectiveDate }}</span>
+          </div>
+        </div>
+
+        <div class="rounded-md bg-[#F8FAFC] border border-[#E2E8F0] p-4">
+          <div class="text-[11px] font-semibold text-[#475569] mb-2">官方 XML 完整條文原文</div>
+          <pre class="text-sm text-[#1E293B] whitespace-pre-wrap font-sans leading-relaxed">{{ selectedOfficialArticle.content }}</pre>
+        </div>
+
+        <div
+          v-if="selectedOfficialArticle.effectiveNote"
+          class="rounded-md bg-amber-50/70 border border-amber-200 p-3 text-xs text-[#92400E] leading-relaxed"
+        >
+          <strong>生效註記：</strong>{{ selectedOfficialArticle.effectiveNote }}
+        </div>
+
+        <div class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4 flex items-center justify-between gap-4 text-xs">
+          <div class="space-y-1">
+            <div class="font-semibold text-[#1E293B]">唯一識別碼：<code class="font-mono">{{ selectedOfficialArticle.id }}</code></div>
+            <div class="text-[#64748B]">匯入時間：{{ selectedOfficialArticle.importedAt }}</div>
+          </div>
+          <a
+            :href="selectedOfficialArticle.sourceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 font-medium text-[#0F766E] hover:underline shrink-0"
+          >
+            <span>全國法規資料庫單條查閱</span>
+            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        </div>
+      </section>
+    </div>
 
     <!-- Articles Master-Detail View -->
     <div v-else-if="viewMode === 'articles'" class="grid grid-cols-12 gap-6 items-start">

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "StudyKnowledgeUnit",
+  "title": "StudyKnowledgeUnitV4",
   "type": "object",
   "required": [
     "id",
@@ -8,82 +8,41 @@
     "category",
     "examModule",
     "learningPriority",
-    "coreConcept",
-    "explanation",
+    "oneLineSummary",
+    "plainExplanation",
+    "keyTakeaways",
+    "mustMemorize",
     "conditions",
     "exceptions",
     "visualType",
     "commonMistakes",
-    "examples",
     "sourcePages",
-    "sourceReferences"
+    "processingDecision",
+    "processingReason"
   ],
   "properties": {
     "id": { "type": "string" },
     "title": { "type": "string" },
-    "category": {
-      "type": "string",
-      "enum": [
-        "CORE_CONCEPT",
-        "COMPARISON",
-        "MEMORIZATION",
-        "PROCEDURE",
-        "RESPONSIBILITY",
-        "EXCEPTION",
-        "APPLICATION",
-        "BACKGROUND",
-        "METADATA"
-      ]
-    },
-    "secondaryTags": {
-      "type": "array",
-      "items": { "type": "string" }
-    },
-    "examModule": {
-      "type": "string",
-      "enum": [
-        "A_CONCEPT",
-        "B_REGULATION",
-        "C_NUMBERS",
-        "D_CONFUSION",
-        "E_PROCEDURE_CASE",
-        "F_QUIZ",
-        "G_CRAM",
-        "H_APPENDIX"
-      ]
-    },
+    "category": { "type": "string" },
+    "examModule": { "type": "string" },
     "learningPriority": { "type": "integer", "enum": [1, 2, 3] },
-    "coreConcept": { "type": "string" },
-    "explanation": { "type": "string" },
-    "definitions": { "type": "array", "items": { "type": "string" } },
+    "oneLineSummary": { "type": "string" },
+    "plainExplanation": { "type": "string" },
+    "keyTakeaways": { "type": "array", "items": { "type": "string" } },
+    "mustMemorize": { "type": "array", "items": { "type": "string" } },
+    "comparisonData": { "type": "object" },
     "conditions": { "type": "array", "items": { "type": "string" } },
     "exceptions": { "type": "array", "items": { "type": "string" } },
-    "visualType": {
-      "type": "string",
-      "enum": [
-        "definition_table",
-        "nested_diagram",
-        "tree_diagram",
-        "comparison_table",
-        "responsibility_matrix",
-        "condition_table",
-        "flowchart",
-        "decision_tree",
-        "cause_effect",
-        "number_table",
-        "case_study",
-        "mistake_contrast",
-        "flashcard",
-        "timeline"
-      ]
-    },
-    "visualData": { "type": "object" },
     "commonMistakes": { "type": "array", "items": { "type": "string" } },
-    "examples": { "type": "array", "items": { "type": "string" } },
-    "memoryTip": { "type": "string" },
-    "quiz": { "type": "array", "items": { "type": "object" } },
+    "visualType": { "type": "string" },
+    "visualData": { "type": "object" },
+    "detailedExplanation": { "type": "string" },
+    "originalText": { "type": "string" },
     "sourcePages": { "type": "array", "items": { "type": "integer" } },
-    "sourceReferences": { "type": "array", "items": { "type": "string" } },
-    "metadata": { "type": "object" }
+    "processingDecision": {
+      "type": "string",
+      "enum": ["KEEP", "SIMPLIFY", "MERGE", "VISUALIZE", "REFERENCE", "OMIT"]
+    },
+    "processingReason": { "type": "string" }
   }
 }

@@ -74,6 +74,15 @@ export const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/dataset-lab',
+    name: 'dataset-lab',
+    component: () => import('@/views/DatasetLabView.vue'),
+    meta: {
+      title: 'Dataset Lab',
+      group: 'Research',
+    },
+  },
+  {
     path: '/evaluation',
     name: 'evaluation',
     component: () => import('@/views/EvaluationView.vue'),
@@ -89,6 +98,15 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '未來研究方向',
       group: 'Research',
+    },
+  },
+  {
+    path: '/guestbook',
+    name: 'guestbook',
+    component: () => import('@/views/GuestbookView.vue'),
+    meta: {
+      title: '交流留言板',
+      group: 'Community',
     },
   },
   {

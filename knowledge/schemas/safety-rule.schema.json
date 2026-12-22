@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safeagent.local/schemas/safety-rule.schema.json",
+  "title": "SafeAgent Safety Rule Catalog Schema",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "title",
+      "workTypes",
+      "hazardIds",
+      "triggerConditions",
+      "mandatoryChecks",
+      "requiredLawArticleIds",
+      "severityGuidance",
+      "source",
+      "reviewStatus"
+    ],
+    "properties": {
+      "id": { "type": "string", "minLength": 1 },
+      "title": { "type": "string", "minLength": 1 },
+      "workTypes": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "高處與屋頂作業",
+            "營造施工架與開挖作業",
+            "機械設備維修保養",
+            "電氣設備檢修與配電作業",
+            "化學品與特殊氣體處置",
+            "局限空間與儲槽作業",
+            "吊掛搬運與廠區車輛作業",
+            "無人機空拍與智慧巡檢",
+            "一般廠區與承攬共同作業"
+          ]
+        }
+      },
+      "hazardIds": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "enum": [
+            "HAZ-01",
+            "HAZ-02",
+            "HAZ-03",
+            "HAZ-04",
+            "HAZ-05",
+            "HAZ-06",
+            "HAZ-07",
+            "HAZ-08",
+            "HAZ-09",
+            "HAZ-10"
+          ]
+        }
+      },
+      "triggerConditions": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "mandatoryChecks": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "requiredLawArticleIds": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "severityGuidance": { "type": "string", "minLength": 1 },
+      "source": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "officialUrl", "version", "updatedAt"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "officialUrl": { "type": "string", "pattern": "^https://" },
+          "version": { "type": "string", "minLength": 1 },
+          "updatedAt": { "type": "string", "minLength": 8 }
+        }
+      },
+      "reviewStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] }
+    }
+  }
+}

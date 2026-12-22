@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { normalizeMermaidCode } from '@safeagent/shared';
 
 const props = defineProps<{
   code: string;
@@ -10,7 +11,23 @@ const props = defineProps<{
 const svgContainerRef = ref<HTMLDivElement | null>(null);
 const hasRenderedSvg = ref(false);
 const renderFailed = ref(false);
+const parseErrorDetail = ref<string | null>(null);
 const showRawSource = ref(false);
+let renderRunSeq = 0;
+
+const normalizedCode = computed(() => normalizeMermaidCode(props.code));
+
+let mermaidInitialized = false;
+let mermaidTaskQueue: Promise<void> = Promise.resolve();
+
+function enqueueMermaidTask<T>(task: () => Promise<T>): Promise<T> {
+  const next = mermaidTaskQueue.then(task, task);
+  mermaidTaskQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 function supportsSvgMeasurement(): boolean {
   if (typeof document === 'undefined') return false;
@@ -22,44 +39,83 @@ function supportsSvgMeasurement(): boolean {
   }
 }
 
-async function renderDiagram(): Promise<void> {
-  const cleanCode = props.code.trim();
-  if (!cleanCode) {
-    hasRenderedSvg.value = false;
-    svgContainerRef.value?.replaceChildren();
-    return;
+function formatMermaidError(err: unknown): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
   }
+  if (typeof err === 'string' && err.trim()) {
+    return err.trim();
+  }
+  return 'Mermaid 語法解析或 SVG 繪製失敗';
+}
 
-  if (!supportsSvgMeasurement() || typeof DOMParser === 'undefined') {
-    renderFailed.value = true;
+async function renderDiagram(): Promise<void> {
+  const currentRun = ++renderRunSeq;
+  const codeToRender = normalizedCode.value.trim();
+  parseErrorDetail.value = null;
+
+  if (!codeToRender) {
     hasRenderedSvg.value = false;
+    renderFailed.value = Boolean(props.code.trim());
+    if (props.code.trim()) {
+      parseErrorDetail.value = 'Mermaid 圖表內容為空或無法辨識有效節點語法。';
+    }
+    svgContainerRef.value?.replaceChildren();
     return;
   }
 
   try {
     renderFailed.value = false;
-    const mermaidModule = await import('mermaid');
-    const mermaid = mermaidModule.default;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'neutral',
-      securityLevel: 'strict',
-      flowchart: { useMaxWidth: true, htmlLabels: true },
+    const result = await enqueueMermaidTask(async () => {
+      const mermaidModule = await import('mermaid');
+      const mermaid = mermaidModule.default;
+      if (!mermaidInitialized) {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'neutral',
+          securityLevel: 'strict',
+          suppressErrorRendering: true,
+          flowchart: { useMaxWidth: true, htmlLabels: true },
+        });
+        mermaidInitialized = true;
+      }
+
+      // Step 1: Validate syntax strictly via mermaid.parse() BEFORE calling render()
+      await mermaid.parse(codeToRender);
+
+      // Step 2: Skip DOM SVG layout in non-SVG test runtimes cleanly
+      if (!supportsSvgMeasurement() || typeof DOMParser === 'undefined') {
+        return null;
+      }
+
+      const renderId = `mmd-${Math.random().toString(36).slice(2, 10)}`;
+      return mermaid.render(renderId, codeToRender);
     });
-    const renderId = `mmd-${Math.random().toString(36).slice(2, 10)}`;
-    const result = await mermaid.render(renderId, cleanCode);
+
+    if (currentRun !== renderRunSeq) return;
+
+    if (!result) {
+      hasRenderedSvg.value = false;
+      renderFailed.value = true;
+      svgContainerRef.value?.replaceChildren();
+      return;
+    }
+
     const parsedDoc = new DOMParser().parseFromString(result.svg, 'image/svg+xml');
     if (parsedDoc.getElementsByTagName('parsererror').length > 0) {
       throw new Error('Invalid Mermaid SVG output');
     }
+
     hasRenderedSvg.value = true;
     await nextTick();
-    if (svgContainerRef.value) {
+    if (currentRun === renderRunSeq && svgContainerRef.value) {
       svgContainerRef.value.replaceChildren(document.importNode(parsedDoc.documentElement, true));
     }
-  } catch {
+  } catch (err) {
+    if (currentRun !== renderRunSeq) return;
     renderFailed.value = true;
     hasRenderedSvg.value = false;
+    parseErrorDetail.value = formatMermaidError(err);
     svgContainerRef.value?.replaceChildren();
   }
 }
@@ -95,6 +151,16 @@ onMounted(() => {
     <p v-if="caption" class="text-[11px] text-[#64748B]">{{ caption }}</p>
 
     <div
+      v-if="parseErrorDetail"
+      data-testid="mermaid-error-banner"
+      role="alert"
+      class="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800 space-y-1"
+    >
+      <div class="font-semibold">Mermaid 圖表語法解析錯誤（已隔離此圖表，不影響其餘教材內容）</div>
+      <div class="font-mono text-[10px] break-all">{{ parseErrorDetail }}</div>
+    </div>
+
+    <div
       v-show="hasRenderedSvg && !showRawSource"
       ref="svgContainerRef"
       class="overflow-x-auto flex justify-center py-2 [&_svg]:max-w-full [&_svg]:h-auto"
@@ -104,6 +170,6 @@ onMounted(() => {
       v-if="showRawSource || renderFailed"
       data-testid="mermaid-raw-fallback"
       class="text-[11px] font-mono text-[#334155] bg-[#F8FAFC] border border-[#E2E8F0] rounded p-3 overflow-x-auto whitespace-pre-wrap leading-relaxed"
-    >{{ code }}</pre>
+    >{{ normalizedCode || code }}</pre>
   </div>
 </template>

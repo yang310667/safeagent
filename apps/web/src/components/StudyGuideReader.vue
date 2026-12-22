@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { StudyGuideDocument, StudyKnowledgeUnit } from '@safeagent/shared';
+import type {
+  StudyGuideDocument,
+  StudyKnowledgeUnit,
+  StudySimplificationLevel,
+} from '@safeagent/shared';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -33,6 +37,13 @@ const recallMaskActive = ref(false);
 const revealedTokenKeys = ref<Record<string, boolean>>({});
 const revealedFlashcardIds = ref<Record<string, boolean>>({});
 const selectedCategoryFilter = ref<string>('ALL');
+const activeSimplificationMode = ref<StudySimplificationLevel>('重點模式');
+const simplificationModes: StudySimplificationLevel[] = [
+  '極簡模式',
+  '重點模式',
+  '完整學習模式',
+  '原文參考模式',
+];
 
 // Quiz interactive state
 const selectedAnswers = ref<Record<string, number>>({});
@@ -43,6 +54,7 @@ watch(
   () => props.guide.id,
   () => {
     activeTab.value = props.guide.knowledgeUnits && props.guide.knowledgeUnits.length > 0 ? 'units' : 'visual';
+    activeSimplificationMode.value = props.guide.preferences?.simplificationLevel ?? '重點模式';
     recallMaskActive.value = false;
     revealedTokenKeys.value = {};
     revealedFlashcardIds.value = {};
@@ -150,7 +162,16 @@ function resetQuiz(): void {
         <span>返回主題庫與設定</span>
       </button>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <select
+          v-model="activeSimplificationMode"
+          data-testid="reader-simplification-select"
+          class="rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1E293B]"
+          title="切換教材精簡程度（三層閱讀視圖）"
+        >
+          <option v-for="m in simplificationModes" :key="m" :value="m">{{ m }}</option>
+        </select>
+
         <button
           type="button"
           data-testid="toggle-recall-mask-btn"
@@ -332,9 +353,10 @@ function resetQuiz(): void {
           <span class="text-xs font-bold text-[#D97706]">{{ '★'.repeat(unit.learningPriority) }}</span>
         </div>
 
+        <!-- LAYER 1: Quick Grasp (Always visible cleanly) -->
         <div class="rounded bg-[#F0FDFA] border border-[#99F6E4] px-3 py-2 text-xs text-[#115E59]">
-          <strong>一句話核心觀念：</strong>
-          <template v-for="(seg, sIdx) in splitSegments(unit.coreConcept)" :key="sIdx">
+          <strong>一句話重點：</strong>
+          <template v-for="(seg, sIdx) in splitSegments(unit.oneLineSummary || unit.coreConcept)" :key="sIdx">
             <mark
               v-if="seg.isKeyTerm"
               class="px-1 rounded font-semibold cursor-pointer"
@@ -345,7 +367,25 @@ function resetQuiz(): void {
           </template>
         </div>
 
-        <p class="text-xs text-[#334155] leading-relaxed">{{ unit.explanation }}</p>
+        <p v-if="activeSimplificationMode !== '極簡模式'" class="text-xs text-[#334155] leading-relaxed">
+          <strong>白話解釋：</strong>{{ unit.plainExplanation || unit.explanation }}
+        </p>
+
+        <ul
+          v-if="activeSimplificationMode !== '極簡模式' && unit.keyTakeaways && unit.keyTakeaways.length > 0"
+          class="list-disc pl-5 space-y-1 text-xs text-[#334155]"
+        >
+          <li v-for="(pt, pIdx) in unit.keyTakeaways" :key="pIdx">{{ pt }}</li>
+        </ul>
+
+        <div v-if="unit.mustMemorize && unit.mustMemorize.length > 0" class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span class="font-semibold text-[#92400E]">必背門檻：</span>
+          <span
+            v-for="(num, nIdx) in unit.mustMemorize"
+            :key="nIdx"
+            class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[#92400E] font-semibold"
+          >{{ num }}</span>
+        </div>
 
         <!-- Embedded Visual Diagram or Table inside Unit -->
         <div v-if="unit.visualData?.mermaidCode" class="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3">
@@ -353,16 +393,16 @@ function resetQuiz(): void {
           <MermaidDiagram :code="unit.visualData.mermaidCode" />
         </div>
 
-        <div v-if="unit.visualData?.table" class="overflow-x-auto">
-          <p class="text-[11px] font-semibold text-[#0F766E] mb-1">{{ unit.visualData.table.title }}</p>
+        <div v-if="unit.comparisonData || unit.visualData?.table" class="overflow-x-auto">
+          <p class="text-[11px] font-semibold text-[#0F766E] mb-1">{{ (unit.comparisonData || unit.visualData?.table)?.title }}</p>
           <table class="w-full text-xs border-collapse">
             <thead>
               <tr class="bg-[#F0FDFA] text-[#0F766E]">
-                <th v-for="(hdr, hIdx) in unit.visualData.table.headers" :key="hIdx" class="text-left px-3 py-1.5 border border-[#E2E8F0]">{{ hdr }}</th>
+                <th v-for="(hdr, hIdx) in (unit.comparisonData || unit.visualData?.table)?.headers" :key="hIdx" class="text-left px-3 py-1.5 border border-[#E2E8F0]">{{ hdr }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(row, rIdx) in unit.visualData.table.rows" :key="rIdx" class="odd:bg-white even:bg-[#F8FAFC]">
+              <tr v-for="(row, rIdx) in (unit.comparisonData || unit.visualData?.table)?.rows" :key="rIdx" class="odd:bg-white even:bg-[#F8FAFC]">
                 <td v-for="(cell, cIdx) in row" :key="cIdx" class="px-3 py-1.5 border border-[#E2E8F0] text-[#334155]">{{ cell }}</td>
               </tr>
             </tbody>
@@ -380,28 +420,82 @@ function resetQuiz(): void {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 text-xs">
-          <div v-if="unit.conditions.length > 0" class="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 space-y-1">
-            <div class="font-semibold text-[#1E293B]">適用條件</div>
-            <ul class="list-disc pl-4 space-y-0.5 text-[#475569]">
-              <li v-for="(c, cIdx) in unit.conditions" :key="cIdx">{{ c }}</li>
-            </ul>
-          </div>
-          <div v-if="unit.exceptions.length > 0" class="rounded border border-amber-200 bg-amber-50/50 p-2.5 space-y-1">
-            <div class="font-semibold text-[#92400E]">例外與但書規定</div>
-            <ul class="list-disc pl-4 space-y-0.5 text-[#78350F]">
-              <li v-for="(ex, eIdx) in unit.exceptions" :key="eIdx">{{ ex }}</li>
-            </ul>
-          </div>
-        </div>
-
         <!-- Unified Common Mistake Visual Tag -->
         <div
-          v-if="unit.commonMistakes.length > 0"
+          v-if="unit.commonMistakes.length > 0 && activeSimplificationMode !== '極簡模式'"
           data-testid="study-common-mistake-badge"
           class="rounded border border-[#F59E0B] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]"
         >
           <strong>易錯觀念提醒：</strong>{{ unit.commonMistakes.join('；') }}
+        </div>
+
+        <!-- LAYER 2: Deep Dive (Expandable, open automatically in 完整學習模式 / 原文參考模式) -->
+        <details
+          v-if="unit.conditions.length > 0 || unit.exceptions.length > 0 || unit.examples.length > 0 || unit.detailedExplanation"
+          :open="activeSimplificationMode === '完整學習模式' || activeSimplificationMode === '原文參考模式'"
+          class="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs space-y-2"
+        >
+          <summary class="cursor-pointer font-semibold text-[#1E293B]">
+            第二層：深入理解（適用條件・例外但書・實務案例）
+          </summary>
+          <div class="grid grid-cols-2 gap-3 pt-2">
+            <div v-if="unit.conditions.length > 0" class="rounded border border-[#E2E8F0] bg-white p-2.5 space-y-1">
+              <div class="font-semibold text-[#1E293B]">適用條件</div>
+              <ul class="list-disc pl-4 space-y-0.5 text-[#475569]">
+                <li v-for="(c, cIdx) in unit.conditions" :key="cIdx">{{ c }}</li>
+              </ul>
+            </div>
+            <div v-if="unit.exceptions.length > 0" class="rounded border border-amber-200 bg-amber-50/50 p-2.5 space-y-1">
+              <div class="font-semibold text-[#92400E]">例外與但書規定</div>
+              <ul class="list-disc pl-4 space-y-0.5 text-[#78350F]">
+                <li v-for="(ex, eIdx) in unit.exceptions" :key="eIdx">{{ ex }}</li>
+              </ul>
+            </div>
+          </div>
+          <p v-if="unit.examples.length > 0" class="text-[#334155]">
+            <strong>實務案例：</strong>{{ unit.examples.join('；') }}
+          </p>
+          <p v-if="unit.detailedExplanation" class="text-[#475569]">
+            {{ unit.detailedExplanation }}
+          </p>
+        </details>
+
+        <!-- LAYER 3: Collapsed Original Reference -->
+        <details
+          :open="activeSimplificationMode === '原文參考模式'"
+          data-testid="study-layer3-original"
+          class="rounded border border-dashed border-[#CBD5E1] bg-slate-50/70 px-3 py-2 text-[11px] text-[#64748B]"
+        >
+          <summary class="cursor-pointer font-medium text-[#475569]">
+            第三層：原始條文與 PDF 頁碼來源參考（預設收合・第 {{ unit.sourcePages.join(', ') || '原檔' }} 頁）
+          </summary>
+          <p class="mt-1.5 whitespace-pre-line leading-relaxed text-[#475569]">
+            {{ unit.originalText || unit.sourceReferences.join('；') }}
+          </p>
+        </details>
+      </div>
+
+      <!-- Chapter 30s Quick Review Area (Section 9) -->
+      <div
+        v-if="guide.chapterQuickReview"
+        data-testid="study-quick-review-card"
+        class="rounded-md border border-[#0F766E]/40 bg-[#F0FDFA] p-4 space-y-2.5 text-xs"
+      >
+        <h5 class="text-sm font-bold text-[#0F766E]">本章考前 30 秒快速複習區</h5>
+        <p class="font-semibold text-[#1E293B]">一句話總結：{{ guide.chapterQuickReview.chapterSummaryOneLine }}</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="font-semibold text-[#115E59] mb-1">必須理解的核心觀念</div>
+            <ul class="list-disc pl-4 space-y-0.5 text-[#334155]">
+              <li v-for="(c, idx) in guide.chapterQuickReview.mustUnderstandConcepts" :key="idx">{{ c }}</li>
+            </ul>
+          </div>
+          <div>
+            <div class="font-semibold text-[#92400E] mb-1">30 秒速記衝刺要點</div>
+            <ul class="list-disc pl-4 space-y-0.5 text-[#78350F]">
+              <li v-for="(c, idx) in guide.chapterQuickReview.thirtySecondCramNotes" :key="idx">{{ c }}</li>
+            </ul>
+          </div>
         </div>
       </div>
 

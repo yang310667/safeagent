@@ -1,0 +1,227 @@
+[
+  {
+    "id": "rel-roof-and-height-work",
+    "workType": "高處與屋頂作業",
+    "equipmentOrTask": ["廠房屋頂", "採光罩周邊", "排氣風車維修", "高處女兒牆", "屋頂浪板檢修"],
+    "hazardIds": ["HAZ-01", "HAZ-02", "HAZ-03", "HAZ-04", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-19",
+      "N0060001:2025-12-19:art-26",
+      "N0060001:2025-12-19:art-27"
+    ],
+    "missingInfoChecklist": [
+      "作業高度是否達 2 公尺以上或已設護欄達 5 公尺以上",
+      "屋頂是否含易踏穿採光罩、石綿瓦或老舊鏽蝕浪板",
+      "是否已鋪設寬度 30 公分以上踏板及下方安全網／格柵",
+      "是否已架設安全母索並使用 CNS 全身背負式安全帶",
+      "現場風速、降雨氣候條件及是否涉及承攬共同作業"
+    ],
+    "source": {
+      "title": "職業安全衛生法暨職安署高處與屋頂防墜實務指引",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-construction-scaffold-excavation",
+    "workType": "營造施工架與開挖作業",
+    "equipmentOrTask": ["固定式施工架", "外牆鷹架", "露天開挖邊坡", "模板支撐", "樓板開口"],
+    "hazardIds": ["HAZ-01", "HAZ-02", "HAZ-08", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-15-1",
+      "N0060001:2025-12-19:art-26",
+      "N0060001:2025-12-19:art-27"
+    ],
+    "missingInfoChecklist": [
+      "施工架高度、壁連座錨定與護欄腳趾板是否完整",
+      "開挖深度是否達 1.5 公尺以上及擋土支撐設置狀態",
+      "是否已指派合格施工架組配或露天開挖作業主管",
+      "上下方是否同時作業及手工具防墜繫繩設置情形"
+    ],
+    "source": {
+      "title": "職業安全衛生法暨營造工程風險評估指引對照",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-machinery-maintenance-loto",
+    "workType": "機械設備維修保養",
+    "equipmentOrTask": ["產線輸送帶", "滾筒與傳動齒輪", "皮帶輪與軸承", "沖壓與切削機械", "排氣風車葉輪"],
+    "hazardIds": ["HAZ-04", "HAZ-03", "HAZ-02", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-7",
+      "N0060001:2025-12-19:art-23",
+      "N0060001:2025-12-19:art-32"
+    ],
+    "missingInfoChecklist": [
+      "是否已停止機械運轉、切斷主電源與氣液壓能源並上鎖掛牌（LOTO）",
+      "轉動部位與慣性葉輪是否確認完全靜止及殘壓釋放",
+      "事前是否已訂定機械掃除檢修危害防止計畫並周知勞工",
+      "現場地面是否有油漬或濕滑造成滑倒絆倒風險"
+    ],
+    "source": {
+      "title": "職業安全衛生法第6條、第7條暨機械維修 LOTO 指引",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-electrical-panel-maintenance",
+    "workType": "電氣設備檢修與配電作業",
+    "equipmentOrTask": ["高低壓配電盤", "馬達接線箱", "臨時用電電路", "交流電焊機", "帶電匯流排"],
+    "hazardIds": ["HAZ-03", "HAZ-05", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-18",
+      "N0060001:2025-12-19:art-23"
+    ],
+    "missingInfoChecklist": [
+      "是否已停電隔離、以檢電器確認無殘留電壓並完成上鎖掛牌",
+      "若需鄰近活線作業，是否設置絕緣防護與佩戴絕緣手套／絕緣鞋",
+      "移動式電動工具與臨時用電是否裝設感電防止用漏電斷路器",
+      "作業場所是否潮濕或具導電性金屬地面"
+    ],
+    "source": {
+      "title": "職業安全衛生法第6條暨職安署電氣感電防護宣導",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-chemical-and-special-gas",
+    "workType": "化學品與特殊氣體處置",
+    "equipmentOrTask": ["酸鹼輸送管線法蘭", "半導體氣體櫃 Gas Cabinet", "矽甲烷 SiH4 鋼瓶", "氫氟酸與 TMAH 清洗槽", "有機溶劑分裝區"],
+    "hazardIds": ["HAZ-06", "HAZ-05", "HAZ-07", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-10",
+      "N0060001:2025-12-19:art-11",
+      "N0060001:2025-12-19:art-15"
+    ],
+    "missingInfoChecklist": [
+      "化學品或特殊氣體精確名稱、濃度與安全資料表（SDS）是否已確認",
+      "管線內殘餘液體／氣體是否已完成排空、氮氣吹掃（Purge）與盲封隔離",
+      "局部排氣、氣體洩漏偵測警報與緊急沖淋洗眼設施是否正常運作",
+      "是否達製程安全評估（PSM）或化學品分級管理（CCB）列管條件"
+    ],
+    "source": {
+      "title": "職業安全衛生法第10、11、15條暨化學品／特氣安全規範",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-confined-space-entry",
+    "workType": "局限空間與儲槽作業",
+    "equipmentOrTask": ["密閉儲槽", "污水池與調整池", "地下人孔與坑井", "管溝與反應槽內部"],
+    "hazardIds": ["HAZ-07", "HAZ-06", "HAZ-05", "HAZ-01", "HAZ-10"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-18",
+      "N0060001:2025-12-19:art-23",
+      "N0060001:2025-12-19:art-32"
+    ],
+    "missingInfoChecklist": [
+      "是否落實「先通風、再測定、後作業」並持續機械換氣",
+      "氧氣（>=18%）、硫化氫（<10 ppm）、一氧化碳（<35 ppm）及可燃氣體（<30% LEL）實測數值為何",
+      "是否辦理局限空間進入許可並指派外部監視人員與缺氧作業主管",
+      "外部是否備妥正壓式空氣呼吸器、三腳架及救援吊索"
+    ],
+    "source": {
+      "title": "職業安全衛生法第6條暨職安署局限空間作業防護指引",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-lifting-crane-and-vehicles",
+    "workType": "吊掛搬運與廠區車輛作業",
+    "equipmentOrTask": ["固定式與移動式起重機", "堆高機倉儲搬運", "鋼構與重機具吊掛", "廠區貨車裝卸區"],
+    "hazardIds": ["HAZ-09", "HAZ-02", "HAZ-04", "HAZ-08"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-16",
+      "N0060001:2025-12-19:art-24",
+      "N0060001:2025-12-19:art-32"
+    ],
+    "missingInfoChecklist": [
+      "起重機是否屬危險性機械並具備有效檢查合格證",
+      "操作人員與吊掛作業人員是否具備法定資格證照",
+      "吊掛下方是否設置警戒區禁止人員進入、鋼索與吊鉤防脫舌片是否正常",
+      "廠區人車分道、倒車警示與速限管制是否落實"
+    ],
+    "source": {
+      "title": "職業安全衛生法第16條、第24條暨起重吊掛安全原則",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-uav-smart-inspection",
+    "workType": "無人機空拍與智慧巡檢",
+    "equipmentOrTask": ["廠房屋頂無人機巡檢", "高聳煙囪空拍", "營造工地高空查核"],
+    "hazardIds": ["HAZ-02", "HAZ-03", "HAZ-04", "HAZ-09"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-23",
+      "N0060001:2025-12-19:art-26"
+    ],
+    "missingInfoChecklist": [
+      "無人機是否屬法人所有且完成註冊與操作人具專業操作證",
+      "飛行空域是否位於禁限航區、作業高度是否超過 400 呎",
+      "航線周邊是否有高壓電線、起重機吊臂或強風亂流干擾",
+      "起降區是否劃設地面警戒並禁止於作業人員正上方懸停"
+    ],
+    "source": {
+      "title": "職安署無人機智慧巡檢實務暨民航局遙控無人機管理規則對照",
+      "officialUrl": "https://www.osha.gov.tw/",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  },
+  {
+    "id": "rel-general-contractor-operations",
+    "workType": "一般廠區與承攬共同作業",
+    "equipmentOrTask": ["委外承攬進場施工", "跨工種共同作業", "廠區通道與裝卸搬運"],
+    "hazardIds": ["HAZ-10", "HAZ-02", "HAZ-01", "HAZ-09"],
+    "relatedLawArticleIds": [
+      "N0060001:2025-12-19:art-6",
+      "N0060001:2025-12-19:art-23",
+      "N0060001:2025-12-19:art-26",
+      "N0060001:2025-12-19:art-27",
+      "N0060001:2025-12-19:art-37"
+    ],
+    "missingInfoChecklist": [
+      "交付承攬前是否已實施書面危害告知（職安法第26條）",
+      "共同作業是否已設置協議組織並指定工作場所負責人（第27條）",
+      "進場人員是否完成一般安全衛生教育訓練與職災保險納保",
+      "作業通道照明、地面防滑與堆置整潔是否良好"
+    ],
+    "source": {
+      "title": "職業安全衛生法第23、26、27、37條承攬與管理規範",
+      "officialUrl": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001",
+      "version": "1.0.0",
+      "updatedAt": "2026-12-22"
+    },
+    "reviewStatus": "approved"
+  }
+]

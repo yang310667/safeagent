@@ -11,10 +11,11 @@ import type {
   SseMessageDeltaData,
   SseToolCompletedData,
   SseToolStartedData,
+  WorkspacePdfReferencePayload,
 } from '@safeagent/shared';
 import {
   DAY3_AGENT_TOOLS,
-  executeSafetyTool,
+  executeSafetyToolAsync,
   formatToolInputSummary,
 } from '../tools/safety-tools';
 import { SAFEAGENT_OUTPUT_JSON_SCHEMA, SAFEAGENT_SYSTEM_INSTRUCTIONS } from './prompts';
@@ -74,6 +75,7 @@ export interface RunAgentTurnOptions {
   message: string;
   conversationId: string | null;
   customKnowledge?: KnowledgeArticle[];
+  referencePdfs?: WorkspacePdfReferencePayload[];
   fetchImpl?: typeof fetch;
   onEvent?: AgentEventEmitter;
 }
@@ -126,6 +128,8 @@ function parseStructuredOutput(rawText: string): ParsedModelOutput {
         typeof parsed.limitationsNotice === 'string' && parsed.limitationsNotice.trim()
           ? parsed.limitationsNotice
           : '本結果僅為研究概念驗證（PoC）輔助分析，不得視為正式職業安全衛生評估報告或作業安全許可。',
+      insufficientDataNotice:
+        typeof parsed.insufficientDataNotice === 'string' ? parsed.insufficientDataNotice.trim() : '',
       preliminaryReportMarkdown:
         typeof parsed.preliminaryReportMarkdown === 'string'
           ? parsed.preliminaryReportMarkdown
@@ -193,8 +197,16 @@ export async function runSingleAgentTurn(
   const toolTraces: AgentToolTraceItem[] = [];
   const collectedSources: ReferenceSourceItem[] = [];
 
+  const referencePdfs = options.referencePdfs ?? [];
+  const pdfContextPrefix =
+    referencePdfs.length > 0
+      ? `[系統提示：使用者本次掛載了 ${referencePdfs.length} 份本機參考 PDF（${referencePdfs
+          .map((pdf) => `${pdf.fileName}，共 ${pdf.pageCount} 頁`)
+          .join('；')}），分析時請視需要呼叫 search_reference_pdfs 檢索內容並標註檔名與頁碼。]\n\n`
+      : '';
+
   let previousResponseId = options.conversationId ?? undefined;
-  let nextInput: unknown = options.message;
+  let nextInput: unknown = `${pdfContextPrefix}${options.message}`;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     const statusPayload: SseAgentStatusData = {
@@ -247,6 +259,7 @@ export async function runSingleAgentTurn(
           clarificationQuestions: parsed.clarificationQuestions,
           recommendedActions: parsed.recommendedActions,
           limitationsNotice: parsed.limitationsNotice,
+          insufficientDataNotice: parsed.insufficientDataNotice,
           preliminaryReportMarkdown: parsed.preliminaryReportMarkdown,
         },
         toolTraces,
@@ -299,11 +312,12 @@ export async function runSingleAgentTurn(
       };
       await emit?.('tool.started', startedPayload);
 
-      const result = executeSafetyTool(
+      const result = await executeSafetyToolAsync(
         toolName,
         rawArgs,
         callId,
         options.customKnowledge ?? [],
+        referencePdfs,
       );
       toolTraces.push(result.traceItem);
       collectedSources.push(...result.sources);
