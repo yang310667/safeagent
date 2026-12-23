@@ -1,0 +1,106 @@
+{
+  "reportVersion": "2.0-phase2",
+  "evaluatedAt": "2026-12-23T11:17:51Z",
+  "modelVersion": "hazard-ovr-lr-20261223-s42",
+  "datasetVersion": "ds-v1-c11c10525bb6",
+  "evaluationSplit": "test",
+  "evaluatedSampleCount": 2,
+  "evaluatedRecordIds": [
+    "ds-public-001",
+    "ds-public-005"
+  ],
+  "threshold": 0.45,
+  "readinessStatus": "dev_only_insufficient_data",
+  "readinessWarning": "目前僅有 8 筆已審核資料（建議正式門檻 >= 50 筆且每類 >= 5 筆；樣本不足類別：HAZ-01(1), HAZ-02(3), HAZ-03(1), HAZ-04(1), HAZ-05(2), HAZ-06(3)...）。僅供開發測試流程驗證，不得宣稱模型已具備專業辨識能力。",
+  "dataLeakageCheckPassed": true,
+  "avgExecutionTimeMs": 0.811,
+  "precision": 0.25,
+  "recall": 0.2,
+  "microF1": 0.2222,
+  "macroF1": 0.1333,
+  "criticalHazardMissRate": 0.75,
+  "criticalPositivesEvaluated": 4,
+  "criticalMissedCount": 3,
+  "perHazardMetrics": [
+    {
+      "hazardId": "HAZ-01",
+      "hazardName": "高處墜落",
+      "support": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    {
+      "hazardId": "HAZ-02",
+      "hazardName": "物體飛落",
+      "support": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    {
+      "hazardId": "HAZ-03",
+      "hazardName": "感電",
+      "support": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "hazardId": "HAZ-04",
+      "hazardName": "捲夾及機械危害",
+      "support": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "hazardId": "HAZ-05",
+      "hazardName": "火災爆炸",
+      "support": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    {
+      "hazardId": "HAZ-06",
+      "hazardName": "化學品暴露",
+      "support": 1,
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667
+    },
+    {
+      "hazardId": "HAZ-07",
+      "hazardName": "缺氧",
+      "support": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    {
+      "hazardId": "HAZ-08",
+      "hazardName": "倒塌崩塌",
+      "support": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "hazardId": "HAZ-09",
+      "hazardName": "車輛與吊掛危害",
+      "support": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "hazardId": "HAZ-10",
+      "hazardName": "滑倒及絆倒",
+      "support": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    }
+  ]
+}

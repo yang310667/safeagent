@@ -1,16 +1,25 @@
 import {
   buildRiskAssessmentRecord,
   calculateRiskGrade,
+  STANDARD_HAZARDS,
   type AgentChatResponse,
+  type DatasetRecord,
   type EvaluationCaseBenchmark,
   type EvaluationCaseResult,
   type EvaluationCriterionMetric,
   type EvaluationReportResponse,
+  type ResearchComparisonReport,
+  type ResearchMethodEvaluationResult,
+  type ResearchMethodKey,
+  type ResearchPerHazardMetric,
   type RiskScaleValue,
+  type StandardHazardId,
 } from '@safeagent/shared';
 import benchmarkCasesRaw from '../../../../knowledge/evaluation/benchmark-cases.json';
 import latestResultsRaw from '../../../../knowledge/evaluation/latest-results.json';
 import regulationsRaw from '../../../../knowledge/regulations/regulations.json';
+import mlComparisonReportRaw from '../../../../ml/reports/comparison_report.json';
+import { CRITICAL_HAZARD_IDS } from './ml-client';
 
 interface StoredEvaluationRun {
   executedAt: string | null;
@@ -200,5 +209,155 @@ export function getEvaluationReport(): EvaluationReportResponse {
     benchmarkCases,
     criteriaMetrics: aggregateEvaluationMetrics(results),
     caseResults: results,
+  };
+}
+
+export function getResearchComparisonReport(): ResearchComparisonReport {
+  return mlComparisonReportRaw as unknown as ResearchComparisonReport;
+}
+
+export interface ComparisonPredictionRecord {
+  record: DatasetRecord;
+  predictedHazardIds: StandardHazardId[];
+  citedText: string;
+  durationMs: number;
+}
+
+export function computeResearchMethodMetrics(params: {
+  methodKey: ResearchMethodKey;
+  methodName: string;
+  description: string;
+  entries: ComparisonPredictionRecord[];
+  includeRegulationAccuracy: boolean;
+  notes?: string[];
+}): ResearchMethodEvaluationResult {
+  const { entries } = params;
+  if (entries.length === 0) {
+    return {
+      methodKey: params.methodKey,
+      methodName: params.methodName,
+      description: params.description,
+      executionStatus: 'not_run',
+      executedAt: null,
+      sampleCount: 0,
+      precision: null,
+      recall: null,
+      microF1: null,
+      macroF1: null,
+      criticalHazardMissRate: null,
+      regulationCitationAccuracy: null,
+      avgExecutionTimeMs: null,
+      perHazardMetrics: [],
+      notes: params.notes ?? ['無可評估樣本'],
+    };
+  }
+
+  let totalTP = 0;
+  let totalFP = 0;
+  let totalFN = 0;
+  let criticalTotalPositives = 0;
+  let criticalMissed = 0;
+
+  const perHazardMetrics: ResearchPerHazardMetric[] = [];
+  const presentF1s: number[] = [];
+
+  for (const h of STANDARD_HAZARDS) {
+    let tp = 0;
+    let fp = 0;
+    let fn = 0;
+    let support = 0;
+
+    for (const entry of entries) {
+      const truth = entry.record.hazardIds.includes(h.id);
+      const pred = entry.predictedHazardIds.includes(h.id);
+      if (truth) support += 1;
+      if (truth && pred) tp += 1;
+      else if (!truth && pred) fp += 1;
+      else if (truth && !pred) fn += 1;
+    }
+
+    totalTP += tp;
+    totalFP += fp;
+    totalFN += fn;
+
+    if (CRITICAL_HAZARD_IDS.has(h.id) && support > 0) {
+      criticalTotalPositives += support;
+      criticalMissed += fn;
+    }
+
+    if (support > 0) {
+      const p = tp + fp > 0 ? tp / (tp + fp) : 0;
+      const r = tp + fn > 0 ? tp / (tp + fn) : 0;
+      const f1 = p + r > 0 ? (2 * p * r) / (p + r) : 0;
+      presentF1s.push(f1);
+      perHazardMetrics.push({
+        hazardId: h.id,
+        hazardName: h.name,
+        support,
+        precision: Number(p.toFixed(4)),
+        recall: Number(r.toFixed(4)),
+        f1: Number(f1.toFixed(4)),
+      });
+    } else {
+      perHazardMetrics.push({
+        hazardId: h.id,
+        hazardName: h.name,
+        support: 0,
+        precision: null,
+        recall: null,
+        f1: null,
+      });
+    }
+  }
+
+  const precision = totalTP + totalFP > 0 ? totalTP / (totalTP + totalFP) : 0;
+  const recall = totalTP + totalFN > 0 ? totalTP / (totalTP + totalFN) : 0;
+  const microF1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const macroF1 =
+    presentF1s.length > 0
+      ? presentF1s.reduce((sum, val) => sum + val, 0) / presentF1s.length
+      : 0;
+  const criticalHazardMissRate =
+    criticalTotalPositives > 0 ? Number((criticalMissed / criticalTotalPositives).toFixed(4)) : null;
+
+  let regulationCitationAccuracy: number | null = null;
+  if (params.includeRegulationAccuracy) {
+    let regMatchedCount = 0;
+    for (const entry of entries) {
+      const expectedArtNos = entry.record.verifiedLawArticleIds
+        .map((id) => id.match(/art-([\d-]+)/)?.[1])
+        .filter((n): n is string => Boolean(n));
+      if (expectedArtNos.length === 0) {
+        regMatchedCount += 1;
+        continue;
+      }
+      const hit = expectedArtNos.some(
+        (no) => entry.citedText.includes(`第${no}條`) || entry.citedText.includes(`第 ${no} 條`),
+      );
+      if (hit) regMatchedCount += 1;
+    }
+    regulationCitationAccuracy = Number((regMatchedCount / entries.length).toFixed(4));
+  }
+
+  const avgExecutionTimeMs = Number(
+    (entries.reduce((sum, e) => sum + e.durationMs, 0) / entries.length).toFixed(2),
+  );
+
+  return {
+    methodKey: params.methodKey,
+    methodName: params.methodName,
+    description: params.description,
+    executionStatus: 'executed',
+    executedAt: new Date().toISOString(),
+    sampleCount: entries.length,
+    precision: Number(precision.toFixed(4)),
+    recall: Number(recall.toFixed(4)),
+    microF1: Number(microF1.toFixed(4)),
+    macroF1: Number(macroF1.toFixed(4)),
+    criticalHazardMissRate,
+    regulationCitationAccuracy,
+    avgExecutionTimeMs,
+    perHazardMetrics,
+    notes: params.notes ?? [],
   };
 }

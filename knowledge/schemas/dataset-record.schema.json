@@ -22,6 +22,7 @@
   ],
   "properties": {
     "id": { "type": "string", "minLength": 1 },
+    "caseGroupId": { "type": "string", "minLength": 1 },
     "title": { "type": "string", "minLength": 1 },
     "workType": {
       "type": "string",

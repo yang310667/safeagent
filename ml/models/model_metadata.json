@@ -1,0 +1,93 @@
+{
+  "modelVersion": "hazard-ovr-lr-20261223-s42",
+  "datasetVersion": "ds-v1-c11c10525bb6",
+  "trainedAt": "2026-12-23T11:17:50Z",
+  "randomSeed": 42,
+  "algorithm": "TF-IDF (char_wb 2-4) + OneVsRestClassifier(LogisticRegression)",
+  "threshold": 0.45,
+  "readinessStatus": "dev_only_insufficient_data",
+  "warningMessage": "目前僅有 8 筆已審核資料（建議正式門檻 >= 50 筆且每類 >= 5 筆；樣本不足類別：HAZ-01(1), HAZ-02(3), HAZ-03(1), HAZ-04(1), HAZ-05(2), HAZ-06(3)...）。僅供開發測試流程驗證，不得宣稱模型已具備專業辨識能力。",
+  "splitStrategy": "GroupShuffleSplit(caseGroupId, seed=42)",
+  "dataLeakageCheckPassed": true,
+  "approvedSamplesCount": 8,
+  "trainSamplesCount": 4,
+  "validationSamplesCount": 2,
+  "testSamplesCount": 2,
+  "sourceBreakdownApproved": {
+    "public_case": 8,
+    "synthetic_ai": 0
+  },
+  "activeLabelCount": 6,
+  "totalLabelCount": 10,
+  "activeLabels": [
+    "HAZ-03",
+    "HAZ-04",
+    "HAZ-05",
+    "HAZ-06",
+    "HAZ-07",
+    "HAZ-10"
+  ],
+  "insufficientLabelsInTrain": [
+    "HAZ-01",
+    "HAZ-02",
+    "HAZ-08",
+    "HAZ-09"
+  ],
+  "labelSupportTrain": {
+    "HAZ-01": {
+      "name": "高處墜落",
+      "positiveCount": 0
+    },
+    "HAZ-02": {
+      "name": "物體飛落",
+      "positiveCount": 0
+    },
+    "HAZ-03": {
+      "name": "感電",
+      "positiveCount": 1
+    },
+    "HAZ-04": {
+      "name": "捲夾及機械危害",
+      "positiveCount": 1
+    },
+    "HAZ-05": {
+      "name": "火災爆炸",
+      "positiveCount": 1
+    },
+    "HAZ-06": {
+      "name": "化學品暴露",
+      "positiveCount": 2
+    },
+    "HAZ-07": {
+      "name": "缺氧",
+      "positiveCount": 1
+    },
+    "HAZ-08": {
+      "name": "倒塌崩塌",
+      "positiveCount": 0
+    },
+    "HAZ-09": {
+      "name": "車輛與吊掛危害",
+      "positiveCount": 0
+    },
+    "HAZ-10": {
+      "name": "滑倒及絆倒",
+      "positiveCount": 2
+    }
+  },
+  "trainRecordIds": [
+    "ds-public-002",
+    "ds-public-003",
+    "ds-public-004",
+    "ds-public-008"
+  ],
+  "validationRecordIds": [
+    "ds-public-006",
+    "ds-public-007"
+  ],
+  "testRecordIds": [
+    "ds-public-001",
+    "ds-public-005"
+  ],
+  "artifactPath": "ml/models/hazard_classifier.joblib"
+}

@@ -238,6 +238,7 @@ agentRoutes.post('/agent/chat', async (c) => {
       conversationId: validated.conversationId,
       customKnowledge: validated.customKnowledge,
       referencePdfs: validated.referencePdfs,
+      mlApiBaseUrl: c.env?.ML_API_BASE_URL,
     });
     return c.json(result, 200);
   } catch (err) {
@@ -288,6 +289,7 @@ agentRoutes.post('/agent/chat/stream', async (c) => {
           conversationId: validated.conversationId,
           customKnowledge: validated.customKnowledge,
           referencePdfs: validated.referencePdfs,
+          mlApiBaseUrl: c.env?.ML_API_BASE_URL,
           onEvent: (event, data) => {
             sendEvent(event, data);
           },

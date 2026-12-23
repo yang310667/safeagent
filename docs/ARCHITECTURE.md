@@ -66,3 +66,23 @@ safeagent/
 - 已完成 GitHub Pages（`https://yang310667.github.io/safeagent/`）與 Cloudflare Workers 正式環境連線與瀏覽器實測驗證。
 - `rateLimitMiddleware` 目前為 pass-through 預留介面，尚未綁定 Cloudflare Rate Limiting 規則，尚不具備真實限流防護。
 - 前端僅針對桌面版視窗（1280×800 以上）設計，未包含手機或平板版面適配。
+
+## 8. SafeAgent 2.0 Hybrid AI 架構（Phase 1 & Phase 2）
+
+```mermaid
+flowchart TB
+  User["Workspace 桌面瀏覽器"] --> Worker["Cloudflare Workers (Hono API)"]
+  Worker --> Agent["Single Agent (OpenAI Responses API)"]
+  Agent -->|"predict_hazards_ml"| ML["Local FastAPI ML Service (TF-IDF + OVR LogisticRegression)"]
+  Agent -->|"identify_hazards"| Rules["Repository Pattern: hazard_relations & safety_rules"]
+  Agent -->|"lookup_law_article / search_*"| RAG["Repository Pattern: Official XML Laws (N0060001) + KB + PDFs"]
+  ML --> Fusion["Hybrid Breakdown & Discrepancy Guard"]
+  Rules --> Fusion
+  RAG --> Fusion
+  Fusion --> Human["Human Review & 5x5 Manual Risk Matrix"]
+```
+
+- **Repository Pattern (`apps/worker/src/repositories/`)**：以非同步介面隔離 JSON/JSONL 儲存層，詳見 `docs/D1_MIGRATION_PLAN.md`。
+- **多標籤 ML 模組 (`ml/`)**：採獨立 `ml/.venv`，提供 `/api/ml/status`、`/api/ml/dataset/stats`、`/api/ml/hazard/predict`；當服務未啟動或資料不足時誠實回報狀態，絕不產生虛構分類分數。
+- **分歧保守保護**：`buildHybridAnalysisBreakdown` 自動比對 ML 與規則引擎的候選危害，任何重大致死危害分歧強制標記為待人工確認項目。
+- **四組研究比較 (`GET/POST /api/evaluation/comparison`)**：統一計算 Precision、Recall、Micro-F1、Macro-F1、各 10 類表現、重大危害遺漏率、法規引用正確率與平均執行耗時，僅顯示真實執行結果。

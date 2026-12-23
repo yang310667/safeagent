@@ -16,11 +16,11 @@ SafeAgent 為個人開源跨領域研究專案，作為陽明交通大學產業�
 
 ## 核心功能（已完成建置）
 
-1. **AI 危害辨識（Single Agent + SSE）**：根據作業情境描述即時串流辨識潛在危害、主動反問缺少之現場條件，並呈現真實工具執行紀錄（`Agent Execution Trace`）。
-2. **職安知識檢索**：檢索來自全國法規資料庫與勞動部職安署之法規條文重點、官方指引與危害控制階層，每筆皆附官方 URL 與修正／查證日期。
-3. **風險矩陣評估與結構化報告**：依據職安署《風險評估指引》實作確定性 5×5 計算規則，須由使用者確認現場條件後計算改善前與剩餘風險，並以 Apache ECharts 視覺化及匯出 Markdown 報告。
-4. **職災案例分析**：收錄職安署公開重大職災案例之事故經過、直接／間接／基本原因分析與預防對策。
-5. **Agent 評估與測試、使用說明與範例**：內建 5 題基準測試集於六大指標之實測結果呈現，以及可一鍵帶入測試之教學範例頁面（`#/guide`）。
+1. **Hybrid AI 危害辨識工作台（LLM + ML + 專家規則 + RAG）**：結合 OpenAI Responses API 情境理解、多標籤機器學習危害分類模型（`predict_hazards_ml`）、專家規則引擎（`hazard_relations` / `safety_rules`）與官方 XML 逐條法規精確查詢（`lookup_law_article`），即時串流呈現 `Agent Execution Trace`、ML 與規則分歧警示及人工審核狀態。
+2. **多標籤危害分類 ML 模組（`ml/`）**：以 Python + pandas + scikit-learn（TF-IDF 中文 char n-gram + OneVsRest LogisticRegression）與本機 FastAPI 建置，嚴格僅使用人工審核通過（`approved`）資料並依原始案例群組（`caseGroupId`）防漏拆分，明確標示資料不足之開發狀態，絕不把分類分數誤解為職災機率或風險分數。
+3. **職安知識庫、官方 XML 逐條原文與公開職災案例**：支援 Python 官方開放資料（`data.gov.tw/dataset/18289`）匯入《職業安全衛生法》61 條逐條原文、30 筆跨領域法規與指引（含勞動法令、半導體 SEMI S2、無人機、風險評估）及 6 筆職安署重大職災案例。
+4. **風險矩陣評估與結構化報告**：依據職安署《風險評估指引》實作確定性 5×5 計算規則，須由使用者確認現場條件後計算改善前與剩餘風險，並以 Apache ECharts 視覺化及匯出 Markdown 報告。
+5. **Research 區 Dataset Lab 與四法研究比較**：提供 10 大標準危害（`HAZ-01`～`HAZ-10`）多標籤標註、審核隔離、JSONL 匯出入與分布統計；Evaluation 頁面支援 Baseline A（純 LLM）、Baseline B（LLM + RAG）、Baseline C（ML 模型）與 Proposed Method（Hybrid AI）真實指標對照。
 
 ---
 
@@ -28,8 +28,8 @@ SafeAgent 為個人開源跨領域研究專案，作為陽明交通大學產業�
 
 - **Frontend**：Vue 3 (`<script setup>`)、TypeScript、Vite、Vue Router (Hash History)、Pinia、Tailwind CSS、Lucide Vue Next、Apache ECharts
 - **Backend**：Cloudflare Workers、TypeScript、Hono、Wrangler
-- **AI Agent**：OpenAI Responses API（`/v1/responses`）、Single Agent Architecture、Function Calling、Structured Outputs、SSE Streaming
-- **Knowledge Base**：JSON、Markdown（暫不使用關聯式或向量資料庫）
+- **AI Agent & Hybrid ML**：OpenAI Responses API（`/v1/responses`）、Single Agent + Function Calling + Structured Outputs、Python（pandas、scikit-learn TF-IDF + OneVsRest LogisticRegression、joblib、FastAPI）
+- **Knowledge Base & Datasets**：JSON、JSONL + JSON Schema 驗證 + Repository Pattern（預留 Phase 3 遷移 Cloudflare D1）
 - **Monorepo & CI/CD**：npm workspaces、Vitest、ESLint、GitHub Actions、GitHub Pages
 
 ### Architecture Diagram
@@ -116,6 +116,24 @@ npm run typecheck
 npm run lint
 npm run test
 npm run build
+```
+
+### 5. 本機 ML 危害分類模型訓練、評估與啟動（Phase 2）
+
+```bash
+# 建立獨立虛擬環境並安裝依賴
+python3 -m venv ml/.venv
+ml/.venv/bin/pip install -r ml/requirements.txt
+
+# 訓練與真實評估（僅使用 approved 資料並依 caseGroupId 群組防漏拆分）
+ml/.venv/bin/python ml/train.py --seed 42
+ml/.venv/bin/python ml/evaluate.py --seed 42
+
+# 執行 Python ML 單元測試
+ml/.venv/bin/pytest ml/tests -v
+
+# 啟動本機 FastAPI 模型服務（並於 apps/worker/.dev.vars 設定 ML_API_BASE_URL=http://127.0.0.1:8001）
+ml/.venv/bin/uvicorn api:app --app-dir ml --host 127.0.0.1 --port 8001 --reload
 ```
 
 ---

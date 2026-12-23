@@ -67,6 +67,7 @@ export interface AgentChatResponse {
   analysis: AgentStructuredAnalysis;
   toolTraces: AgentToolTraceItem[];
   referenceSources: ReferenceSourceItem[];
+  hybridBreakdown?: HybridAnalysisBreakdown;
 }
 
 export interface ApiErrorDetail {
@@ -82,6 +83,7 @@ export interface ApiErrorResponse {
 export type AgentToolName =
   | 'search_safety_knowledge'
   | 'lookup_law_article'
+  | 'predict_hazards_ml'
   | 'search_reference_pdfs'
   | 'search_accident_cases'
   | 'identify_hazards'
@@ -962,6 +964,7 @@ export interface SafetyRuleItem {
 
 export interface DatasetRecord {
   id: string;
+  caseGroupId?: string;
   title: string;
   workType: StandardWorkType;
   scenarioText: string;
@@ -1010,6 +1013,177 @@ export interface DatasetSuggestResponse {
   candidate: DatasetRecord;
   model: string;
   notice: string;
+}
+
+// ============================================================================
+// SafeAgent 2.0 — Phase 2: Multi-Label ML Hazard Model & Hybrid AI
+// ============================================================================
+
+export type MlModelReadinessStatus =
+  | 'unavailable'
+  | 'not_trained'
+  | 'dev_only_insufficient_data'
+  | 'ready';
+
+export type MlUncertaintyStatus =
+  | 'unavailable'
+  | 'high_uncertainty_dev_model'
+  | 'uncertain'
+  | 'confident';
+
+export interface MlModelStatusResponse {
+  serviceAvailable: boolean;
+  modelLoaded: boolean;
+  readinessStatus: MlModelReadinessStatus;
+  modelVersion: string | null;
+  datasetVersion: string | null;
+  trainedAt: string | null;
+  randomSeed: number | null;
+  approvedSamplesCount: number;
+  activeLabelCount: number;
+  totalLabelCount: number;
+  threshold: number;
+  warningMessage: string;
+}
+
+export interface MlDatasetStatsResponse {
+  datasetVersion: string;
+  totalRecords: number;
+  approvedRecords: number;
+  pendingRecords: number;
+  rejectedRecords: number;
+  bySourceType: {
+    public_case: number;
+    synthetic_ai: number;
+  };
+  bySplit: {
+    training: number;
+    validation: number;
+    test: number;
+  };
+  byHazardApproved: Array<{
+    hazardId: StandardHazardId;
+    hazardName: StandardHazardName;
+    count: number;
+  }>;
+  uniqueCaseGroups: number;
+  dataLeakageCheckPassed: boolean;
+  readinessStatus: MlModelReadinessStatus;
+  readinessNote: string;
+}
+
+export interface MlHazardPredictionItem {
+  hazardId: StandardHazardId;
+  hazardName: StandardHazardName;
+  classificationScore: number;
+  predicted: boolean;
+  trainedSupportCount: number;
+  isCriticalHazard: boolean;
+}
+
+export interface MlPredictResponse {
+  serviceAvailable: boolean;
+  modelVersion: string | null;
+  datasetVersion: string | null;
+  readinessStatus: MlModelReadinessStatus;
+  uncertaintyStatus: MlUncertaintyStatus;
+  threshold: number;
+  predictions: MlHazardPredictionItem[];
+  predictedHazardIds: StandardHazardId[];
+  scoreInterpretationNotice: string;
+  warningMessage?: string;
+}
+
+export interface HybridRuleEngineResult {
+  matchedRelationsCount: number;
+  matchedRulesCount: number;
+  candidateHazardIds: StandardHazardId[];
+  mandatoryChecks: string[];
+  matchedRuleTitles: string[];
+}
+
+export interface HybridRagEvidenceItem {
+  sourceType: 'official_law_article' | 'knowledge_article' | 'accident_case' | 'reference_pdf';
+  title: string;
+  detail: string;
+  officialUrl: string;
+  updatedAt: string;
+}
+
+export interface HybridDiscrepancyItem {
+  hazardId: StandardHazardId;
+  hazardName: StandardHazardName;
+  detectedBy: 'ml_only' | 'rule_only';
+  isCriticalHazard: boolean;
+  mlScore: number | null;
+  reason: string;
+  actionRequired: string;
+}
+
+export interface HybridHumanReviewStatus {
+  status: 'pending_human_review' | 'reviewed';
+  riskScoringMode: 'manual_confirmation_required';
+  notice: string;
+}
+
+export interface HybridAnalysisBreakdown {
+  mlModelStatus: {
+    serviceAvailable: boolean;
+    readinessStatus: MlModelReadinessStatus;
+    modelVersion: string | null;
+    datasetVersion: string | null;
+    uncertaintyStatus: MlUncertaintyStatus;
+    message: string;
+  };
+  mlClassificationResult: MlHazardPredictionItem[];
+  mlScoreInterpretationNotice: string;
+  ruleEngineResult: HybridRuleEngineResult;
+  ragEvidence: HybridRagEvidenceItem[];
+  discrepancies: HybridDiscrepancyItem[];
+  humanReviewStatus: HybridHumanReviewStatus;
+}
+
+export type ResearchMethodKey =
+  | 'baseline_a_llm_only'
+  | 'baseline_b_llm_rag'
+  | 'baseline_c_ml_classifier'
+  | 'proposed_hybrid_ai';
+
+export interface ResearchPerHazardMetric {
+  hazardId: StandardHazardId;
+  hazardName: StandardHazardName;
+  support: number;
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+}
+
+export interface ResearchMethodEvaluationResult {
+  methodKey: ResearchMethodKey;
+  methodName: string;
+  description: string;
+  executionStatus: 'executed' | 'not_run' | 'unavailable';
+  executedAt: string | null;
+  sampleCount: number;
+  precision: number | null;
+  recall: number | null;
+  microF1: number | null;
+  macroF1: number | null;
+  criticalHazardMissRate: number | null;
+  regulationCitationAccuracy: number | null;
+  avgExecutionTimeMs: number | null;
+  perHazardMetrics: ResearchPerHazardMetric[];
+  notes: string[];
+}
+
+export interface ResearchComparisonReport {
+  reportVersion: string;
+  generatedAt: string | null;
+  datasetVersion: string;
+  evaluationSplit: string;
+  evaluatedSampleCount: number;
+  readinessWarning: string;
+  methods: ResearchMethodEvaluationResult[];
 }
 
 export * from './risk-matrix';

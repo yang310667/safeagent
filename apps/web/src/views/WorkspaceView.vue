@@ -6,15 +6,20 @@ import {
   type AgentStructuredAnalysis,
   type AgentToolName,
   type AgentToolTraceItem,
+  type HybridAnalysisBreakdown,
+  type MlModelStatusResponse,
+  type MlPredictResponse,
   type ReferenceSourceItem,
   type ScenarioPreset,
 } from '@safeagent/shared';
 import {
   AlertCircle,
+  AlertTriangle,
   BookMarked,
   Bot,
   CheckCircle2,
   Clock,
+  Cpu,
   Download,
   Eraser,
   ExternalLink,
@@ -27,14 +32,17 @@ import {
   Loader2,
   MessageSquarePlus,
   Play,
+  Scale,
   Send,
   ShieldAlert,
   Terminal,
   Trash2,
+  UserCheck,
 } from 'lucide-vue-next';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { streamAgentChat } from '@/services/agent.service';
 import { ApiClientError } from '@/services/api-client';
+import { fetchMlStatus, predictHazardsViaMl } from '@/services/ml.service';
 import { useKnowledgeStore } from '@/stores/knowledge';
 import { useRiskStore } from '@/stores/risk';
 import { useSystemStore } from '@/stores/system';
@@ -119,11 +127,12 @@ const scenarioPresets: ScenarioPreset[] = [
 ];
 
 const reservedTools: Array<{ name: AgentToolName; label: string; enabled: boolean }> = [
+  { name: 'predict_hazards_ml', label: 'ML 多標籤危害分類模型', enabled: true },
   { name: 'search_safety_knowledge', label: '官方與擴充知識庫檢索', enabled: true },
   { name: 'lookup_law_article', label: '官方法規條號精確查詢', enabled: true },
   { name: 'search_reference_pdfs', label: '掛載參考 PDF 頁碼檢索', enabled: true },
   { name: 'search_accident_cases', label: '職災案例檢索', enabled: true },
-  { name: 'identify_hazards', label: '危害辨識與檢查規則輔助', enabled: true },
+  { name: 'identify_hazards', label: '危害辨識與專家規則引擎', enabled: true },
   { name: 'calculate_risk', label: '5×5 風險矩陣計算', enabled: true },
   { name: 'generate_report', label: '初步報告產出', enabled: true },
 ];
@@ -155,8 +164,15 @@ const currentSessionId = ref<string | null>(null);
 const conversationId = ref<string | null>(null);
 const messages = ref<WorkspaceConversationMessage[]>([]);
 const analysis = ref<AgentStructuredAnalysis | null>(null);
+const hybridBreakdown = ref<HybridAnalysisBreakdown | null>(null);
 const toolTraces = ref<AgentToolTraceItem[]>([]);
 const referenceSources = ref<ReferenceSourceItem[]>([]);
+
+// Hybrid AI: ML model status & standalone quick check
+const mlStatus = ref<MlModelStatusResponse | null>(null);
+const standaloneMlPrediction = ref<MlPredictResponse | null>(null);
+const isRunningMlOnly = ref(false);
+const humanReviewedConfirmed = ref(false);
 
 const isAnalyzing = ref(false);
 const statusMessage = ref('正在解析作業情境...');
@@ -212,6 +228,9 @@ function handleStartNewConversation(): void {
   conversationId.value = null;
   messages.value = [];
   analysis.value = null;
+  hybridBreakdown.value = null;
+  standaloneMlPrediction.value = null;
+  humanReviewedConfirmed.value = false;
   toolTraces.value = [];
   referenceSources.value = [];
   errorMessage.value = null;
@@ -226,6 +245,10 @@ function handleLoadSession(sessionId: string): void {
   conversationId.value = session.conversationId;
   messages.value = session.messages.map((m) => ({ ...m }));
   analysis.value = session.analysis ? JSON.parse(JSON.stringify(session.analysis)) : null;
+  hybridBreakdown.value = session.hybridBreakdown
+    ? JSON.parse(JSON.stringify(session.hybridBreakdown))
+    : null;
+  humanReviewedConfirmed.value = false;
   toolTraces.value = session.toolTraces.map((t) => ({ ...t }));
   referenceSources.value = session.referenceSources.map((s) => ({ ...s }));
   errorMessage.value = null;
@@ -245,9 +268,44 @@ function persistSessionSnapshot(): void {
     conversationId: conversationId.value,
     messages: messages.value,
     analysis: analysis.value,
+    hybridBreakdown: hybridBreakdown.value,
     toolTraces: toolTraces.value,
     referenceSources: referenceSources.value,
   });
+}
+
+async function loadMlModelStatus(): Promise<void> {
+  try {
+    mlStatus.value = await fetchMlStatus();
+  } catch {
+    mlStatus.value = null;
+  }
+}
+
+async function handleRunStandaloneMlCheck(): Promise<void> {
+  const text = promptInput.value.trim();
+  if (!text || isRunningMlOnly.value) return;
+  isRunningMlOnly.value = true;
+  try {
+    const res = await predictHazardsViaMl({ scenarioText: text });
+    standaloneMlPrediction.value = res;
+  } catch {
+    standaloneMlPrediction.value = {
+      serviceAvailable: false,
+      modelVersion: null,
+      datasetVersion: null,
+      readinessStatus: 'unavailable',
+      uncertaintyStatus: 'unavailable',
+      threshold: 0.45,
+      predictions: [],
+      predictedHazardIds: [],
+      scoreInterpretationNotice:
+        '分類分數僅反映分類模型文字傾向，絕不得解釋為職災發生機率或正式風險矩陣分數。',
+      warningMessage: '無法連線至 ML 危害分類 API，未產生任何虛構模型分數。',
+    };
+  } finally {
+    isRunningMlOnly.value = false;
+  }
 }
 
 async function handlePdfFileUpload(event: Event): Promise<void> {
@@ -396,6 +454,8 @@ async function handleSubmitAnalysis(): Promise<void> {
           msg.content = finalRes.reply;
           msg.model = finalRes.model;
           analysis.value = finalRes.analysis;
+          hybridBreakdown.value = finalRes.hybridBreakdown ?? null;
+          humanReviewedConfirmed.value = false;
           mergeUniqueSources(finalRes.referenceSources);
         },
       },
@@ -406,6 +466,9 @@ async function handleSubmitAnalysis(): Promise<void> {
     if (response) {
       conversationId.value = response.conversationId;
       analysis.value = response.analysis;
+      if (response.hybridBreakdown) {
+        hybridBreakdown.value = response.hybridBreakdown;
+      }
     }
     persistSessionSnapshot();
   } catch (err) {
@@ -464,6 +527,9 @@ function handleDownloadWorkspaceReport(): void {
 
 onMounted(() => {
   void workspaceStore.initReferencePdfs();
+  if (systemStore.backendStatus === 'connected') {
+    void loadMlModelStatus();
+  }
 });
 
 onBeforeUnmount(() => {
@@ -686,7 +752,7 @@ onBeforeUnmount(() => {
               />
             </div>
             <p class="text-[11px] text-[#64748B]">
-              Single Agent Architecture（OpenAI Responses API + Tool Calling + PDF 頁碼檢索）
+              Hybrid AI Architecture（LLM + ML 危害分類 + 專家規則引擎 + 官方 XML 法規 RAG）
             </p>
           </div>
         </div>
@@ -846,6 +912,22 @@ onBeforeUnmount(() => {
           </p>
 
           <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              :disabled="!promptInput.trim() || isRunningMlOnly"
+              data-testid="run-ml-only-btn"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border text-xs font-medium transition-colors"
+              :class="
+                promptInput.trim() && !isRunningMlOnly
+                  ? 'border-[#0F766E] text-[#0F766E] bg-teal-50/60 hover:bg-teal-50 cursor-pointer'
+                  : 'border-[#E2E8F0] bg-slate-100 text-slate-400 cursor-not-allowed'
+              "
+              @click="handleRunStandaloneMlCheck"
+            >
+              <Cpu class="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{{ isRunningMlOnly ? 'ML 推論中...' : 'ML 快速分類' }}</span>
+            </button>
+
             <button
               type="button"
               data-testid="clear-workspace-btn"
@@ -1015,6 +1097,256 @@ onBeforeUnmount(() => {
               尚未產生危害辨識與初步分析結果
             </div>
           </template>
+        </div>
+      </div>
+
+      <!-- Phase 2 Hybrid AI Source Transparency Panel -->
+      <div
+        class="p-5 border-t border-[#E2E8F0] bg-white space-y-4"
+        data-testid="hybrid-transparency-panel"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-semibold text-[#1E293B] flex items-center gap-1.5">
+            <Cpu class="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>Hybrid AI 來源透明視圖（辨別 ML 模型／專家規則／RAG 法規／人工審核）</span>
+          </h3>
+          <button
+            type="button"
+            class="text-[11px] text-[#0F766E] hover:underline cursor-pointer"
+            @click="loadMlModelStatus"
+          >
+            更新 ML 服務狀態
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <!-- 1. ML Model Status & Hazard Classification Result -->
+          <div
+            class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5"
+            data-testid="workspace-ml-panel"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-[#1E293B] flex items-center gap-1.5">
+                <Cpu class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                <span>ML Model Status &amp; Hazard Classification</span>
+              </div>
+              <span
+                class="text-[10px] px-2 py-0.5 rounded font-medium"
+                :class="
+                  (hybridBreakdown?.mlModelStatus.serviceAvailable || standaloneMlPrediction?.serviceAvailable || mlStatus?.serviceAvailable)
+                    ? (hybridBreakdown?.mlModelStatus.readinessStatus === 'ready' || mlStatus?.readinessStatus === 'ready')
+                      ? 'bg-green-100 text-[#15803D]'
+                      : 'bg-amber-100 text-[#B45309]'
+                    : 'bg-slate-200 text-[#475569]'
+                "
+              >
+                {{
+                  hybridBreakdown?.mlModelStatus.readinessStatus ||
+                  standaloneMlPrediction?.readinessStatus ||
+                  mlStatus?.readinessStatus ||
+                  'unavailable'
+                }}
+              </span>
+            </div>
+
+            <div class="text-[11px] text-[#475569] space-y-0.5">
+              <div>
+                模型版本：<code class="font-mono">{{
+                  hybridBreakdown?.mlModelStatus.modelVersion ||
+                  standaloneMlPrediction?.modelVersion ||
+                  mlStatus?.modelVersion ||
+                  '尚未載入／服務未啟動'
+                }}</code>
+              </div>
+              <div>
+                資料集版本：<code class="font-mono">{{
+                  hybridBreakdown?.mlModelStatus.datasetVersion ||
+                  standaloneMlPrediction?.datasetVersion ||
+                  mlStatus?.datasetVersion ||
+                  '—'
+                }}</code>
+                · 不確定度：<strong>{{
+                  hybridBreakdown?.mlModelStatus.uncertaintyStatus ||
+                  standaloneMlPrediction?.uncertaintyStatus ||
+                  'unavailable'
+                }}</strong>
+              </div>
+            </div>
+
+            <div
+              v-if="(hybridBreakdown?.mlClassificationResult?.length || standaloneMlPrediction?.predictions?.length)"
+              class="space-y-1.5 pt-1"
+            >
+              <div
+                v-for="pred in (hybridBreakdown?.mlClassificationResult?.length ? hybridBreakdown.mlClassificationResult : standaloneMlPrediction?.predictions || []).slice(0, 5)"
+                :key="pred.hazardId"
+                class="space-y-0.5"
+              >
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="font-medium" :class="pred.predicted ? 'text-[#0F766E]' : 'text-[#64748B]'">
+                    {{ pred.hazardId }} {{ pred.hazardName }}
+                    <span v-if="pred.predicted" class="ml-1 text-[10px] px-1 rounded bg-teal-100 text-[#0F766E]">達閾值</span>
+                  </span>
+                  <span class="font-mono text-[#334155]">{{ (pred.classificationScore * 100).toFixed(1) }}%</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    class="h-full rounded-full"
+                    :class="pred.predicted ? 'bg-[#0F766E]' : 'bg-slate-400'"
+                    :style="{ width: `${Math.round(pred.classificationScore * 100)}%` }"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <p v-else class="text-[11px] text-[#64748B] bg-white border border-dashed border-[#CBD5E1] rounded p-2">
+              {{
+                hybridBreakdown?.mlModelStatus.message ||
+                standaloneMlPrediction?.warningMessage ||
+                mlStatus?.warningMessage ||
+                '本機 ML 模型服務尚未連線，系統不會以虛構模型分數替代。'
+              }}
+            </p>
+
+            <p class="text-[10px] text-[#92400E] bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-relaxed">
+              {{
+                hybridBreakdown?.mlScoreInterpretationNotice ||
+                standaloneMlPrediction?.scoreInterpretationNotice ||
+                '分類分數僅代表文字分類傾向，不得解釋為職災發生機率或正式 5×5 風險矩陣分數。'
+              }}
+            </p>
+          </div>
+
+          <!-- 2. Rule Engine Result -->
+          <div
+            class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2"
+            data-testid="workspace-rule-engine-panel"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-[#1E293B] flex items-center gap-1.5">
+                <Scale class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                <span>Rule Engine Result（專家規則引擎）</span>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-200 text-[#334155]">
+                {{ hybridBreakdown ? `${hybridBreakdown.ruleEngineResult.matchedRulesCount} 條規則` : '待分析' }}
+              </span>
+            </div>
+
+            <template v-if="hybridBreakdown && (hybridBreakdown.ruleEngineResult.matchedRulesCount > 0 || hybridBreakdown.ruleEngineResult.candidateHazardIds.length > 0)">
+              <div class="flex flex-wrap gap-1">
+                <span
+                  v-for="hid in hybridBreakdown.ruleEngineResult.candidateHazardIds"
+                  :key="hid"
+                  class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[#0F766E] text-[10px] font-mono"
+                >
+                  {{ hid }}
+                </span>
+              </div>
+              <ul class="space-y-1 text-[11px] text-[#334155] max-h-[120px] overflow-y-auto">
+                <li v-for="chk in hybridBreakdown.ruleEngineResult.mandatoryChecks.slice(0, 5)" :key="chk">
+                  · {{ chk }}
+                </li>
+              </ul>
+            </template>
+            <p v-else class="text-[11px] text-[#64748B] bg-white border border-dashed border-[#CBD5E1] rounded p-2">
+              送出分析後將呈現 `identify_hazards` 命中之作業危害關聯與必要現場檢查清單。
+            </p>
+          </div>
+
+          <!-- 3. RAG Evidence -->
+          <div
+            class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2"
+            data-testid="workspace-rag-evidence-panel"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-[#1E293B] flex items-center gap-1.5">
+                <BookMarked class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                <span>RAG Evidence（法規與案例檢索依據）</span>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-200 text-[#334155]">
+                {{ hybridBreakdown ? `${hybridBreakdown.ragEvidence.length} 筆依據` : '待分析' }}
+              </span>
+            </div>
+
+            <ul
+              v-if="hybridBreakdown && hybridBreakdown.ragEvidence.length > 0"
+              class="space-y-1.5 text-[11px] max-h-[130px] overflow-y-auto"
+            >
+              <li
+                v-for="(ev, idx) in hybridBreakdown.ragEvidence.slice(0, 5)"
+                :key="`${ev.title}-${idx}`"
+                class="bg-white border border-[#E2E8F0] rounded p-2 space-y-0.5"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold text-[#1E293B]">{{ ev.title }}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569] shrink-0">
+                    {{ ev.sourceType }}
+                  </span>
+                </div>
+                <div class="text-[#64748B]">{{ ev.detail }}</div>
+              </li>
+            </ul>
+            <p v-else class="text-[11px] text-[#64748B] bg-white border border-dashed border-[#CBD5E1] rounded p-2">
+              分析時呼叫 `lookup_law_article`、`search_safety_knowledge`、`search_accident_cases` 或 `search_reference_pdfs` 之依據將集中於此呈現。
+            </p>
+          </div>
+
+          <!-- 4. Discrepancies + Human Review Status -->
+          <div
+            class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5"
+            data-testid="workspace-human-review-panel"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-[#1E293B] flex items-center gap-1.5">
+                <UserCheck class="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                <span>Human Review Status &amp; 分歧待確認</span>
+              </div>
+              <span
+                class="text-[10px] px-2 py-0.5 rounded font-medium"
+                :class="humanReviewedConfirmed ? 'bg-green-100 text-[#15803D]' : 'bg-amber-100 text-[#B45309]'"
+              >
+                {{ humanReviewedConfirmed ? '已人工確認初篩' : '待人工專業審核' }}
+              </span>
+            </div>
+
+            <div
+              v-if="hybridBreakdown && hybridBreakdown.discrepancies.length > 0"
+              data-testid="workspace-discrepancies-list"
+              class="space-y-1.5"
+            >
+              <div class="text-[11px] font-semibold text-[#DC2626] flex items-center gap-1">
+                <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>偵測到 {{ hybridBreakdown.discrepancies.length }} 項模型／規則分歧（不可忽略重大危害）：</span>
+              </div>
+              <div
+                v-for="disc in hybridBreakdown.discrepancies"
+                :key="`${disc.hazardId}-${disc.detectedBy}`"
+                class="rounded border border-red-200 bg-red-50/70 p-2 text-[11px] text-[#7F1D1D] space-y-0.5"
+              >
+                <div class="font-semibold">
+                  {{ disc.hazardId }} {{ disc.hazardName }}（{{ disc.detectedBy === 'ml_only' ? '僅 ML 檢出' : '僅規則引擎檢出' }}）
+                </div>
+                <div>{{ disc.actionRequired }}</div>
+              </div>
+            </div>
+
+            <p class="text-[11px] text-[#475569] leading-relaxed">
+              {{
+                hybridBreakdown?.humanReviewStatus.notice ||
+                '所有風險評分與作業許可均保留人工確認機制，AI 僅供輔助參考。'
+              }}
+            </p>
+
+            <label class="inline-flex items-center gap-2 text-[11px] text-[#1E293B] cursor-pointer">
+              <input
+                v-model="humanReviewedConfirmed"
+                type="checkbox"
+                data-testid="human-review-checkbox"
+                class="accent-[#0F766E]"
+              />
+              <span>我已檢視上述 ML／規則／法規依據，並了解後續 5×5 風險評分須由人工現場確認</span>
+            </label>
+          </div>
         </div>
       </div>
     </section>

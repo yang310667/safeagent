@@ -1,0 +1,169 @@
+{
+  "reportVersion": "2.0-phase2",
+  "generatedAt": "2026-12-23T11:17:51Z",
+  "datasetVersion": "ds-v1-c11c10525bb6",
+  "evaluationSplit": "test",
+  "evaluatedSampleCount": 2,
+  "readinessWarning": "目前僅有 8 筆已審核資料（建議正式門檻 >= 50 筆且每類 >= 5 筆；樣本不足類別：HAZ-01(1), HAZ-02(3), HAZ-03(1), HAZ-04(1), HAZ-05(2), HAZ-06(3)...）。僅供開發測試流程驗證，不得宣稱模型已具備專業辨識能力。",
+  "methods": [
+    {
+      "methodKey": "baseline_a_llm_only",
+      "methodName": "Baseline A：純 LLM",
+      "description": "僅呼叫語言模型進行情境危害分析，不接入法規檢索、專家規則與 ML 分類模型。",
+      "executionStatus": "not_run",
+      "executedAt": null,
+      "sampleCount": 0,
+      "precision": null,
+      "recall": null,
+      "microF1": null,
+      "macroF1": null,
+      "criticalHazardMissRate": null,
+      "regulationCitationAccuracy": null,
+      "avgExecutionTimeMs": null,
+      "perHazardMetrics": [],
+      "notes": [
+        "尚未於本機執行 Live LLM 對照實測（請於 Evaluation 頁面點擊即時實測執行）。"
+      ]
+    },
+    {
+      "methodKey": "baseline_b_llm_rag",
+      "methodName": "Baseline B：LLM + RAG",
+      "description": "結合語言模型與法規／職災案例檢索工具，不啟用 ML 分類模型與規則引擎分歧檢查。",
+      "executionStatus": "not_run",
+      "executedAt": null,
+      "sampleCount": 0,
+      "precision": null,
+      "recall": null,
+      "microF1": null,
+      "macroF1": null,
+      "criticalHazardMissRate": null,
+      "regulationCitationAccuracy": null,
+      "avgExecutionTimeMs": null,
+      "perHazardMetrics": [],
+      "notes": [
+        "尚未於本機執行 Live LLM + RAG 對照實測（請於 Evaluation 頁面點擊即時實測執行）。"
+      ]
+    },
+    {
+      "methodKey": "baseline_c_ml_classifier",
+      "methodName": "Baseline C：ML 危害分類模型",
+      "description": "TF-IDF（中文 char n-gram）+ OneVsRest LogisticRegression 多標籤分類模型（無條文引用能力）。",
+      "executionStatus": "executed",
+      "executedAt": "2026-12-23T11:17:51Z",
+      "sampleCount": 2,
+      "precision": 0.25,
+      "recall": 0.2,
+      "microF1": 0.2222,
+      "macroF1": 0.1333,
+      "criticalHazardMissRate": 0.75,
+      "regulationCitationAccuracy": null,
+      "avgExecutionTimeMs": 0.811,
+      "perHazardMetrics": [
+        {
+          "hazardId": "HAZ-01",
+          "hazardName": "高處墜落",
+          "support": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        {
+          "hazardId": "HAZ-02",
+          "hazardName": "物體飛落",
+          "support": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        {
+          "hazardId": "HAZ-03",
+          "hazardName": "感電",
+          "support": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        {
+          "hazardId": "HAZ-04",
+          "hazardName": "捲夾及機械危害",
+          "support": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        {
+          "hazardId": "HAZ-05",
+          "hazardName": "火災爆炸",
+          "support": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        {
+          "hazardId": "HAZ-06",
+          "hazardName": "化學品暴露",
+          "support": 1,
+          "precision": 0.5,
+          "recall": 1.0,
+          "f1": 0.6667
+        },
+        {
+          "hazardId": "HAZ-07",
+          "hazardName": "缺氧",
+          "support": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        {
+          "hazardId": "HAZ-08",
+          "hazardName": "倒塌崩塌",
+          "support": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        {
+          "hazardId": "HAZ-09",
+          "hazardName": "車輛與吊掛危害",
+          "support": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        {
+          "hazardId": "HAZ-10",
+          "hazardName": "滑倒及絆倒",
+          "support": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      ],
+      "notes": [
+        "於 test split 真實執行（共 2 筆已審核案例，模型版本 hazard-ovr-lr-20261223-s42）。",
+        "純 ML 分類模型不產出法規條文引用，故法規引用正確率標記為不適用（null）。",
+        "目前僅有 8 筆已審核資料（建議正式門檻 >= 50 筆且每類 >= 5 筆；樣本不足類別：HAZ-01(1), HAZ-02(3), HAZ-03(1), HAZ-04(1), HAZ-05(2), HAZ-06(3)...）。僅供開發測試流程驗證，不得宣稱模型已具備專業辨識能力。"
+      ]
+    },
+    {
+      "methodKey": "proposed_hybrid_ai",
+      "methodName": "Proposed Method：Hybrid AI",
+      "description": "整合 LLM 情境理解 + ML 危害分類模型 + 專家規則引擎 + 官方法規精確檢索與分歧警示。",
+      "executionStatus": "not_run",
+      "executedAt": null,
+      "sampleCount": 0,
+      "precision": null,
+      "recall": null,
+      "microF1": null,
+      "macroF1": null,
+      "criticalHazardMissRate": null,
+      "regulationCitationAccuracy": null,
+      "avgExecutionTimeMs": null,
+      "perHazardMetrics": [],
+      "notes": [
+        "尚未於本機執行 Live Hybrid AI 對照實測（需啟動本機 Worker + OpenAI API Key + ML FastAPI）。"
+      ]
+    }
+  ]
+}

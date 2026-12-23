@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import type {
   AgentStructuredAnalysis,
   AgentToolTraceItem,
+  HybridAnalysisBreakdown,
   ReferenceSourceItem,
   WorkspacePdfReference,
   WorkspacePdfReferencePayload,
@@ -30,6 +31,7 @@ export interface WorkspaceSessionRecord {
   conversationId: string | null;
   messages: WorkspaceConversationMessage[];
   analysis: AgentStructuredAnalysis | null;
+  hybridBreakdown?: HybridAnalysisBreakdown | null;
   toolTraces: AgentToolTraceItem[];
   referenceSources: ReferenceSourceItem[];
 }
@@ -142,6 +144,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     conversationId: string | null;
     messages: WorkspaceConversationMessage[];
     analysis: AgentStructuredAnalysis | null;
+    hybridBreakdown?: HybridAnalysisBreakdown | null;
     toolTraces: AgentToolTraceItem[];
     referenceSources: ReferenceSourceItem[];
   }): string {
@@ -159,6 +162,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       conversationId: snapshot.conversationId,
       messages: snapshot.messages.map((m) => ({ ...m })),
       analysis: snapshot.analysis ? JSON.parse(JSON.stringify(snapshot.analysis)) : null,
+      hybridBreakdown: snapshot.hybridBreakdown
+        ? JSON.parse(JSON.stringify(snapshot.hybridBreakdown))
+        : null,
       toolTraces: snapshot.toolTraces.map((t) => ({ ...t })),
       referenceSources: snapshot.referenceSources.map((s) => ({ ...s })),
     };

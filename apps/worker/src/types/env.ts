@@ -4,6 +4,7 @@ export interface WorkerBindings {
   ALLOWED_ORIGINS?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  ML_API_BASE_URL?: string;
   GUESTBOOK_DB?: D1Database;
   GUESTBOOK_ADMIN_KEY?: string;
 }

@@ -11,6 +11,7 @@ import {
   type WorkspacePdfReferencePayload,
 } from '@safeagent/shared';
 import { defaultKnowledgeRepositories } from '../repositories/json-knowledge.repository';
+import { requestMlHazardPrediction } from '../services/ml-client';
 import {
   searchAccidentCases,
   searchHazards,
@@ -88,6 +89,27 @@ export const DAY3_AGENT_TOOLS: OpenAIResponsesToolDefinition[] = [
         },
       },
       required: ['articleNo'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'predict_hazards_ml',
+    description:
+      '呼叫 SafeAgent 2.0 多標籤危害分類機器學習模型（TF-IDF 中文 char n-gram + OneVsRest LogisticRegression）對作業情境進行多標籤分類推論。若服務未啟動或模型未訓練，將回報真實不可用狀態，嚴禁編造模型分數；分類分數僅為文字分類傾向，不可解讀為職災機率或風險分數。',
+    parameters: {
+      type: 'object',
+      properties: {
+        scenarioText: {
+          type: 'string',
+          description: '完整作業情境描述文字',
+        },
+        workType: {
+          type: 'string',
+          enum: [...STANDARD_WORK_TYPES],
+          description: '對應之標準作業類型（選填）',
+        },
+      },
+      required: ['scenarioText'],
     },
   },
   {
@@ -617,10 +639,62 @@ export async function executeSafetyToolAsync(
   callId: string,
   customKnowledge: KnowledgeArticle[] = [],
   referencePdfs: WorkspacePdfReferencePayload[] = [],
+  options: { mlApiBaseUrl?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<ToolExecutionResult> {
   const startedAt = Date.now();
   const args = parseArguments(rawArgs);
   const inputSummary = formatInputSummary(args);
+
+  if (toolName === 'predict_hazards_ml') {
+    const scenarioText = typeof args.scenarioText === 'string' ? args.scenarioText.trim() : '';
+    const workType = typeof args.workType === 'string' ? args.workType.trim() : '';
+    if (!scenarioText) {
+      return {
+        outputJson: JSON.stringify({
+          serviceAvailable: false,
+          error: 'scenarioText 為必填欄位',
+        }),
+        sources: [],
+        traceItem: {
+          id: callId,
+          toolName: 'predict_hazards_ml',
+          executionStatus: 'failed',
+          executionDurationMs: Math.max(1, Date.now() - startedAt),
+          inputSummary,
+          outputSummary: '缺少必填作業情境描述（scenarioText）',
+          referenceSources: [],
+        },
+      };
+    }
+
+    const pred = await requestMlHazardPrediction(
+      { scenarioText, workType },
+      options.mlApiBaseUrl,
+      options.fetchImpl ?? fetch,
+    );
+
+    const summary = !pred.serviceAvailable
+      ? 'ML 模型服務未連線或不可用（未產生虛構分數）'
+      : pred.readinessStatus === 'not_trained'
+        ? 'ML 模型尚未完成訓練（未產生虛構分數）'
+        : `模型 ${pred.modelVersion} 檢出 ${pred.predictedHazardIds.length} 類候選危害（${
+            pred.predictedHazardIds.join('、') || '無超過閾值項目'
+          }；狀態：${pred.readinessStatus}）`;
+
+    return {
+      outputJson: JSON.stringify(pred),
+      sources: [],
+      traceItem: {
+        id: callId,
+        toolName: 'predict_hazards_ml',
+        executionStatus: 'completed',
+        executionDurationMs: Math.max(1, Date.now() - startedAt),
+        inputSummary: `workType=${workType || '未指定'}, textLen=${scenarioText.length}`,
+        outputSummary: summary,
+        referenceSources: [],
+      },
+    };
+  }
 
   if (toolName === 'lookup_law_article') {
     const pcode = typeof args.pcode === 'string' && args.pcode.trim() ? args.pcode.trim().toUpperCase() : 'N0060001';

@@ -28,7 +28,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-roof-skylight-fall"
   },
   {
     "id": "ds-public-002",
@@ -59,7 +60,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-conveyor-entanglement"
   },
   {
     "id": "ds-public-003",
@@ -90,7 +92,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-pressurized-motor-electrocution"
   },
   {
     "id": "ds-public-004",
@@ -121,7 +124,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-chemical-piping-misconnection"
   },
   {
     "id": "ds-public-005",
@@ -154,7 +158,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-confined-space-sewage"
   },
   {
     "id": "ds-public-006",
@@ -186,7 +191,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-excavation-crane-lifting"
   },
   {
     "id": "ds-public-007",
@@ -219,7 +225,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-warehouse-forklift-slip"
   },
   {
     "id": "ds-public-008",
@@ -250,7 +257,8 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "case-semiconductor-silane-gas"
   },
   {
     "id": "ds-synth-001",
@@ -281,6 +289,7 @@
       "version": "1.0.0"
     },
     "createdAt": "2026-12-22T15:40:00Z",
-    "updatedAt": "2026-12-22T15:40:00Z"
+    "updatedAt": "2026-12-22T15:40:00Z",
+    "caseGroupId": "synth-uav-roof-inspection"
   }
 ]

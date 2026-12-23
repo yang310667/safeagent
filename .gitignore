@@ -34,9 +34,11 @@ pnpm-debug.log*
 coverage/
 .vitest/
 
-# Python cache
+# Python cache & ML virtual environment
 __pycache__/
 *.pyc
+ml/.venv/
+.pytest_cache/
 
 # StudyLab AI local user PDFs & generated outputs
 studylab-ai/input/*.pdf

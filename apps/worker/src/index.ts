@@ -13,6 +13,7 @@ import { healthRoutes } from './routes/health';
 import { knowledgeRoutes } from './routes/knowledge';
 import { lawRoutes } from './routes/laws';
 import { learningRoutes } from './routes/learning';
+import { mlRoutes } from './routes/ml';
 import { riskRoutes } from './routes/risk';
 import type { WorkerEnv } from './types/env';
 
@@ -34,6 +35,7 @@ export function createApp(): Hono<WorkerEnv> {
   app.route('/api', guestbookRoutes);
   app.route('/api', lawRoutes);
   app.route('/api', datasetRoutes);
+  app.route('/api', mlRoutes);
 
   app.notFound((c) => {
     const payload: ApiErrorResponse = {

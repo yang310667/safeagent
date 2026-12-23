@@ -1,18 +1,30 @@
-import type {
-  AgentChatResponse,
-  AgentStructuredAnalysis,
-  AgentToolName,
-  AgentToolTraceItem,
-  KnowledgeArticle,
-  ReferenceSourceItem,
-  SseAgentStatusData,
-  SseEventType,
-  SseMessageCompletedData,
-  SseMessageDeltaData,
-  SseToolCompletedData,
-  SseToolStartedData,
-  WorkspacePdfReferencePayload,
+import {
+  STANDARD_HAZARDS,
+  type AgentChatResponse,
+  type AgentStructuredAnalysis,
+  type AgentToolName,
+  type AgentToolTraceItem,
+  type HybridAnalysisBreakdown,
+  type HybridDiscrepancyItem,
+  type HybridRagEvidenceItem,
+  type HybridRuleEngineResult,
+  type KnowledgeArticle,
+  type MlPredictResponse,
+  type ReferenceSourceItem,
+  type SseAgentStatusData,
+  type SseEventType,
+  type SseMessageCompletedData,
+  type SseMessageDeltaData,
+  type SseToolCompletedData,
+  type SseToolStartedData,
+  type StandardHazardId,
+  type WorkspacePdfReferencePayload,
 } from '@safeagent/shared';
+import {
+  buildUnavailableMlPrediction,
+  CRITICAL_HAZARD_IDS,
+  ML_SCORE_INTERPRETATION_NOTICE,
+} from '../services/ml-client';
 import {
   DAY3_AGENT_TOOLS,
   executeSafetyToolAsync,
@@ -76,8 +88,91 @@ export interface RunAgentTurnOptions {
   conversationId: string | null;
   customKnowledge?: KnowledgeArticle[];
   referencePdfs?: WorkspacePdfReferencePayload[];
+  mlApiBaseUrl?: string;
   fetchImpl?: typeof fetch;
   onEvent?: AgentEventEmitter;
+}
+
+export function buildHybridAnalysisBreakdown(params: {
+  mlPrediction: MlPredictResponse | null;
+  ruleEngineResult: HybridRuleEngineResult;
+  ragEvidence: HybridRagEvidenceItem[];
+}): HybridAnalysisBreakdown {
+  const mlPred =
+    params.mlPrediction ??
+    buildUnavailableMlPrediction(
+      '本輪分析尚未啟動或未呼叫本機 ML 危害分類服務，未產生任何虛構模型分數。',
+    );
+
+  const mlHazardSet = new Set<StandardHazardId>(mlPred.predictedHazardIds);
+  const ruleHazardSet = new Set<StandardHazardId>(params.ruleEngineResult.candidateHazardIds);
+  const scoreMap = new Map<StandardHazardId, number>();
+  for (const item of mlPred.predictions) {
+    scoreMap.set(item.hazardId, item.classificationScore);
+  }
+
+  const discrepancies: HybridDiscrepancyItem[] = [];
+  if (mlPred.serviceAvailable && mlPred.readinessStatus !== 'not_trained') {
+    for (const h of STANDARD_HAZARDS) {
+      const inMl = mlHazardSet.has(h.id);
+      const inRule = ruleHazardSet.has(h.id);
+      if (inMl && !inRule) {
+        const isCritical = CRITICAL_HAZARD_IDS.has(h.id);
+        discrepancies.push({
+          hazardId: h.id,
+          hazardName: h.name,
+          detectedBy: 'ml_only',
+          isCriticalHazard: isCritical,
+          mlScore: scoreMap.get(h.id) ?? null,
+          reason: `ML 模型依文字特徵檢出「${h.name}」（分數 ${scoreMap.get(h.id) ?? 0}），但規則引擎尚未直接命中對應條件。`,
+          actionRequired: isCritical
+            ? '屬重大致死危害候選，不可直接忽略，請由人工依現場作業條件覆核確認。'
+            : '請人工確認現場是否存在此項潛在危害。',
+        });
+      } else if (!inMl && inRule) {
+        const isCritical = CRITICAL_HAZARD_IDS.has(h.id);
+        discrepancies.push({
+          hazardId: h.id,
+          hazardName: h.name,
+          detectedBy: 'rule_only',
+          isCriticalHazard: isCritical,
+          mlScore: scoreMap.get(h.id) ?? null,
+          reason: `專家規則引擎依作業／設備條件檢出「${h.name}」，但 ML 模型分數未達閾值（${mlPred.threshold}）。`,
+          actionRequired: isCritical
+            ? '屬重大致死危害，系統採保守原則強制保留並標記待確認，不得因 ML 低分而略過。'
+            : '建議依專家規則檢查項目進行現場確認。',
+        });
+      }
+    }
+  }
+
+  discrepancies.sort((a, b) => Number(b.isCriticalHazard) - Number(a.isCriticalHazard));
+
+  return {
+    mlModelStatus: {
+      serviceAvailable: mlPred.serviceAvailable,
+      readinessStatus: mlPred.readinessStatus,
+      modelVersion: mlPred.modelVersion,
+      datasetVersion: mlPred.datasetVersion,
+      uncertaintyStatus: mlPred.uncertaintyStatus,
+      message:
+        mlPred.warningMessage ||
+        (mlPred.serviceAvailable && mlPred.modelVersion
+          ? `已連線 ML 模型 ${mlPred.modelVersion}（資料集 ${mlPred.datasetVersion}）`
+          : 'ML 危害分類模型目前不可用'),
+    },
+    mlClassificationResult: mlPred.predictions,
+    mlScoreInterpretationNotice: mlPred.scoreInterpretationNotice || ML_SCORE_INTERPRETATION_NOTICE,
+    ruleEngineResult: params.ruleEngineResult,
+    ragEvidence: params.ragEvidence,
+    discrepancies,
+    humanReviewStatus: {
+      status: 'pending_human_review',
+      riskScoringMode: 'manual_confirmation_required',
+      notice:
+        '本分析結果尚未經合格職安人員人工確認；所有 5×5 風險矩陣分數仍須由人工核對現場條件後於「風險矩陣」頁面確認計算。',
+    },
+  };
 }
 
 function deduplicateSources(sources: ReferenceSourceItem[]): ReferenceSourceItem[] {
@@ -196,6 +291,24 @@ export async function runSingleAgentTurn(
 
   const toolTraces: AgentToolTraceItem[] = [];
   const collectedSources: ReferenceSourceItem[] = [];
+  let latestMlPrediction: MlPredictResponse | null = null;
+  const ruleEngineAccum: HybridRuleEngineResult = {
+    matchedRelationsCount: 0,
+    matchedRulesCount: 0,
+    candidateHazardIds: [],
+    mandatoryChecks: [],
+    matchedRuleTitles: [],
+  };
+  const ragEvidence: HybridRagEvidenceItem[] = [];
+  const seenEvidence = new Set<string>();
+
+  const pushRagEvidence = (item: HybridRagEvidenceItem) => {
+    const key = `${item.sourceType}::${item.title}`;
+    if (!seenEvidence.has(key)) {
+      seenEvidence.add(key);
+      ragEvidence.push(item);
+    }
+  };
 
   const referencePdfs = options.referencePdfs ?? [];
   const pdfContextPrefix =
@@ -249,6 +362,18 @@ export async function runSingleAgentTurn(
       const rawText = extractOutputText(response);
       const parsed = parseStructuredOutput(rawText);
 
+      const hybridBreakdown = buildHybridAnalysisBreakdown({
+        mlPrediction: latestMlPrediction,
+        ruleEngineResult: {
+          matchedRelationsCount: ruleEngineAccum.matchedRelationsCount,
+          matchedRulesCount: ruleEngineAccum.matchedRulesCount,
+          candidateHazardIds: Array.from(new Set(ruleEngineAccum.candidateHazardIds)),
+          mandatoryChecks: Array.from(new Set(ruleEngineAccum.mandatoryChecks)),
+          matchedRuleTitles: Array.from(new Set(ruleEngineAccum.matchedRuleTitles)),
+        },
+        ragEvidence,
+      });
+
       const finalResponse: AgentChatResponse = {
         conversationId: response.id,
         reply: parsed.reply,
@@ -264,6 +389,7 @@ export async function runSingleAgentTurn(
         },
         toolTraces,
         referenceSources: deduplicateSources(collectedSources),
+        hybridBreakdown,
       };
 
       if (emit) {
@@ -318,9 +444,93 @@ export async function runSingleAgentTurn(
         callId,
         options.customKnowledge ?? [],
         referencePdfs,
+        { mlApiBaseUrl: options.mlApiBaseUrl, fetchImpl },
       );
       toolTraces.push(result.traceItem);
       collectedSources.push(...result.sources);
+
+      // Capture structured provenance for Hybrid AI breakdown
+      try {
+        const parsedOut = JSON.parse(result.outputJson) as Record<string, unknown>;
+        if (toolName === 'predict_hazards_ml') {
+          latestMlPrediction = parsedOut as unknown as MlPredictResponse;
+        } else if (toolName === 'identify_hazards') {
+          const rels = Array.isArray(parsedOut.hazardRelations)
+            ? (parsedOut.hazardRelations as Array<{ hazardIds?: StandardHazardId[] }>)
+            : [];
+          const rules = Array.isArray(parsedOut.safetyRules)
+            ? (parsedOut.safetyRules as Array<{
+                title?: string;
+                hazardIds?: StandardHazardId[];
+                mandatoryChecks?: string[];
+              }>)
+            : [];
+          ruleEngineAccum.matchedRelationsCount += rels.length;
+          ruleEngineAccum.matchedRulesCount += rules.length;
+          for (const rel of rels) {
+            for (const hid of rel.hazardIds ?? []) {
+              ruleEngineAccum.candidateHazardIds.push(hid);
+            }
+          }
+          for (const rule of rules) {
+            if (rule.title) ruleEngineAccum.matchedRuleTitles.push(rule.title);
+            for (const hid of rule.hazardIds ?? []) {
+              ruleEngineAccum.candidateHazardIds.push(hid);
+            }
+            for (const check of rule.mandatoryChecks ?? []) {
+              ruleEngineAccum.mandatoryChecks.push(check);
+            }
+          }
+        } else if (toolName === 'lookup_law_article' && parsedOut.status === 'FOUND' && parsedOut.article) {
+          const art = parsedOut.article as {
+            lawName: string;
+            articleNo: string;
+            versionId: string;
+            effectiveStatus: string;
+            sourceUrl: string;
+            amendedDate: string;
+          };
+          pushRagEvidence({
+            sourceType: 'official_law_article',
+            title: `${art.lawName} ${art.articleNo}（${art.versionId}）`,
+            detail: `官方 XML 條文精確命中，生效狀態：${art.effectiveStatus}`,
+            officialUrl: art.sourceUrl,
+            updatedAt: art.amendedDate,
+          });
+        } else if (toolName === 'search_safety_knowledge') {
+          for (const src of result.sources) {
+            pushRagEvidence({
+              sourceType: src.title.includes('全國法規資料庫') ? 'official_law_article' : 'knowledge_article',
+              title: src.title,
+              detail: src.citationSummary,
+              officialUrl: src.officialUrl,
+              updatedAt: src.updatedAt,
+            });
+          }
+        } else if (toolName === 'search_accident_cases') {
+          for (const src of result.sources) {
+            pushRagEvidence({
+              sourceType: 'accident_case',
+              title: src.title,
+              detail: src.citationSummary,
+              officialUrl: src.officialUrl,
+              updatedAt: src.updatedAt,
+            });
+          }
+        } else if (toolName === 'search_reference_pdfs') {
+          for (const src of result.sources) {
+            pushRagEvidence({
+              sourceType: 'reference_pdf',
+              title: src.title,
+              detail: src.citationSummary,
+              officialUrl: src.officialUrl,
+              updatedAt: src.updatedAt,
+            });
+          }
+        }
+      } catch {
+        // Ignore JSON parsing errors on unexpected tool output formats.
+      }
 
       const completedToolPayload: SseToolCompletedData = {
         trace: result.traceItem,
