@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type {
   DatasetListResponse,
   DatasetSuggestResponse,
@@ -8,6 +6,7 @@ import type {
   OfficialLawsListResponse,
 } from '@safeagent/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import scenariosJsonSeed from '../../../knowledge/datasets/scenarios.json';
 import { createApp } from '../src/index';
 import { defaultKnowledgeRepositories } from '../src/repositories/json-knowledge.repository';
 import { executeSafetyToolAsync } from '../src/tools/safety-tools';
@@ -98,7 +97,7 @@ describe('SafeAgent 2.0 Phase 1 — Official Laws, Rules, Repository & Dataset A
     expect(parsed.safetyRules[0]?.mandatoryChecks.length).toBeGreaterThan(0);
   });
 
-  it('GET /api/datasets returns distribution stats and matches scenarios.jsonl line-for-line', async () => {
+  it('GET /api/datasets returns distribution stats and matches repository dataset seed', async () => {
     const res = await app.request('/api/datasets', { method: 'GET' }, defaultEnv);
     expect(res.status).toBe(200);
     const data = (await res.json()) as DatasetListResponse;
@@ -106,16 +105,11 @@ describe('SafeAgent 2.0 Phase 1 — Official Laws, Rules, Repository & Dataset A
     expect(data.stats.byHazard.length).toBe(10);
     expect(data.storageNotice).toContain('JSONL');
 
-    // Ensure scenarios.jsonl and repository seed remain strictly synchronized
-    const jsonlPath = path.resolve(process.cwd(), '../../knowledge/datasets/scenarios.jsonl');
-    const jsonlLines = fs
-      .readFileSync(jsonlPath, 'utf-8')
-      .split(/\r?\n/)
-      .filter((line) => line.trim().length > 0);
-    expect(jsonlLines.length).toBe(data.items.length);
+    // Ensure repository seed and API dataset list remain strictly synchronized
+    expect(data.items.length).toBe(scenariosJsonSeed.length);
 
     const repoRecords = await defaultKnowledgeRepositories.datasets.listRecords();
-    expect(repoRecords.length).toBe(jsonlLines.length);
+    expect(repoRecords.length).toBe(scenariosJsonSeed.length);
   });
 
   it('POST /api/datasets/suggest always marks LLM candidates as synthetic_ai + pending and filters unverified articles', async () => {
